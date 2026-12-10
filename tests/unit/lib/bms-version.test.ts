@@ -122,19 +122,63 @@ describe('checkBmsApiVersion', () => {
     expect(r.version).toBe('4.69.4.24');
   });
 
-  it('rejects unparseable responses (e.g. empty body from buggy build)', async () => {
+  it('rejects unparseable responses (e.g. empty body from buggy build) without retrying', async () => {
     const fetchImpl = makeFetch({ ok: true, status: 200, _body: '' });
-    const r = await checkBmsApiVersion('https://tun.example', 'jwt', { fetchImpl });
+    const r = await checkBmsApiVersion('https://tun.example', 'jwt', { fetchImpl, retryDelayMs: 0 });
     expect(r.ok).toBe(false);
     expect(r.reason).toBe('invalid_response');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects non-2xx HTTP responses as unreachable', async () => {
+  it('does not retry too_old (conclusive answer from the tunnel)', async () => {
+    const fetchImpl = makeFetch({
+      ok: true,
+      status: 200,
+      _body: JSON.stringify({ result: '4.69.4.24' }),
+    });
+    const r = await checkBmsApiVersion('https://tun.example', 'jwt', { fetchImpl, retryDelayMs: 0 });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe('too_old');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries once after an unreachable first attempt and succeeds', async () => {
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('ECONNRESET');
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ result: '4.69.5.1' }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const r = await checkBmsApiVersion('https://tun.example', 'jwt', { fetchImpl, retryDelayMs: 0 });
+    expect(calls).toBe(2);
+    expect(r.ok).toBe(true);
+    expect(r.version).toBe('4.69.5.1');
+  });
+
+  it('returns unreachable after retrying once (2 attempts total)', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new Error('ECONNREFUSED');
+    }) as unknown as typeof fetch;
+
+    const r = await checkBmsApiVersion('https://tun.example', 'jwt', { fetchImpl, retryDelayMs: 0 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe('unreachable');
+    expect(r.version).toBeNull();
+  });
+
+  it('rejects non-2xx HTTP responses as unreachable (with one retry)', async () => {
     const fetchImpl = makeFetch({ ok: false, status: 501, _body: '' });
-    const r = await checkBmsApiVersion('https://tun.example', 'jwt', { fetchImpl });
+    const r = await checkBmsApiVersion('https://tun.example', 'jwt', { fetchImpl, retryDelayMs: 0 });
     expect(r.ok).toBe(false);
     expect(r.reason).toBe('unreachable');
     expect(r.httpStatus).toBe(501);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it('posts to the correct /api/function endpoint with bearer token', async () => {

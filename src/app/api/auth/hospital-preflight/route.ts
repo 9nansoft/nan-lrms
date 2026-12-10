@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
   // (which holds `auth_key` and is used elsewhere as the marketplace-token).
   if (identity.tunnelUrl) {
     const versionCheck = await checkBmsApiVersion(identity.tunnelUrl, sessionId);
-    if (!versionCheck.ok) {
+    if (versionCheck.reason === 'too_old') {
       logger.info('hospital_preflight_hosxp_version_rejected', {
         hospitalCode: identity.hospitalCode,
         hospitalName: identity.hospitalName,
@@ -101,6 +101,28 @@ export async function POST(request: NextRequest) {
         currentVersion: versionCheck.version,
         minVersion: MIN_BMS_API_VERSION,
         message: buildVersionRejectionMessage(versionCheck),
+      });
+    }
+    // unreachable / invalid_response mean we could not READ the version, not
+    // that HOSxP is old. Blocking login on a transient tunnel outage produced
+    // false "must update HOSxP" popups (current version showed "—"), so let
+    // the user through and surface a soft warning instead.
+    if (!versionCheck.ok) {
+      logger.info('hospital_preflight_hosxp_version_unverified', {
+        hospitalCode: identity.hospitalCode,
+        hospitalName: identity.hospitalName,
+        reason: versionCheck.reason,
+        httpStatus: versionCheck.httpStatus,
+        minVersion: MIN_BMS_API_VERSION,
+      });
+      return NextResponse.json({
+        ok: true,
+        hospitalCode: identity.hospitalCode,
+        hospitalName: identity.hospitalName,
+        versionCheckWarning: {
+          reason: versionCheck.reason,
+          minVersion: MIN_BMS_API_VERSION,
+        },
       });
     }
   }

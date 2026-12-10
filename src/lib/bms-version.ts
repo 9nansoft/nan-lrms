@@ -61,79 +61,98 @@ export interface BmsVersionCheckResult {
 export async function checkBmsApiVersion(
   apiUrl: string,
   bearerToken: string,
-  options?: { timeoutMs?: number; signal?: AbortSignal; fetchImpl?: typeof fetch },
+  options?: {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+    retryDelayMs?: number;
+  },
 ): Promise<BmsVersionCheckResult> {
   const timeoutMs = options?.timeoutMs ?? 10_000;
+  const retryDelayMs = options?.retryDelayMs ?? 1_500;
   const fetchImpl = options?.fetchImpl ?? fetch;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  if (options?.signal) {
-    if (options.signal.aborted) ctrl.abort();
-    else options.signal.addEventListener('abort', () => ctrl.abort(), { once: true });
-  }
-  try {
-    const url = `${apiUrl.replace(/\/+$/, '')}/api/function?name=get_server_api_version`;
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${bearerToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: '{}',
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      return {
-        ok: false,
-        version: null,
-        versionNumber: null,
-        reason: 'unreachable',
-        httpStatus: res.status,
-      };
+  const url = `${apiUrl.replace(/\/+$/, '')}/api/function?name=get_server_api_version`;
+
+  const attempt = async (): Promise<BmsVersionCheckResult> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    if (options?.signal) {
+      if (options.signal.aborted) ctrl.abort();
+      else options.signal.addEventListener('abort', () => ctrl.abort(), { once: true });
     }
-    const text = await res.text();
-    let parsed: unknown = text;
     try {
-      parsed = JSON.parse(text);
-    } catch {
-      // Older HOSxP builds emit the bare version string (no JSON envelope).
-    }
-    const version = pickVersionFromUnknown(parsed);
-    if (!version) {
-      return {
-        ok: false,
-        version: null,
-        versionNumber: null,
-        reason: 'invalid_response',
-        httpStatus: res.status,
-      };
-    }
-    const n = encodeApiVersion(version);
-    if (n === null) {
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+        signal: ctrl.signal,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          version: null,
+          versionNumber: null,
+          reason: 'unreachable',
+          httpStatus: res.status,
+        };
+      }
+      const text = await res.text();
+      let parsed: unknown = text;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        // Older HOSxP builds emit the bare version string (no JSON envelope).
+      }
+      const version = pickVersionFromUnknown(parsed);
+      if (!version) {
+        return {
+          ok: false,
+          version: null,
+          versionNumber: null,
+          reason: 'invalid_response',
+          httpStatus: res.status,
+        };
+      }
+      const n = encodeApiVersion(version);
+      if (n === null) {
+        return {
+          ok: false,
+          version,
+          versionNumber: null,
+          reason: 'invalid_response',
+          httpStatus: res.status,
+        };
+      }
+      // Pass when the reported version is equal to OR newer than the minimum.
+      if (n >= MIN_BMS_API_VERSION_NUMBER) {
+        return { ok: true, version, versionNumber: n, httpStatus: res.status };
+      }
       return {
         ok: false,
         version,
-        versionNumber: null,
-        reason: 'invalid_response',
+        versionNumber: n,
+        reason: 'too_old',
         httpStatus: res.status,
       };
+    } catch {
+      return { ok: false, version: null, versionNumber: null, reason: 'unreachable' };
+    } finally {
+      clearTimeout(timer);
     }
-    // Pass when the reported version is equal to OR newer than the minimum.
-    if (n >= MIN_BMS_API_VERSION_NUMBER) {
-      return { ok: true, version, versionNumber: n, httpStatus: res.status };
-    }
-    return {
-      ok: false,
-      version,
-      versionNumber: n,
-      reason: 'too_old',
-      httpStatus: res.status,
-    };
-  } catch {
-    return { ok: false, version: null, versionNumber: null, reason: 'unreachable' };
-  } finally {
-    clearTimeout(timer);
+  };
+
+  // The tunnel flakes more often than HOSxP actually downgrades, so retry
+  // once on reachability failures only. invalid_response/too_old are
+  // conclusive answers from the tunnel itself — never retried.
+  let result = await attempt();
+  if (result.reason === 'unreachable' && !options?.signal?.aborted) {
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    result = await attempt();
   }
+  return result;
 }
 
 export function buildVersionRejectionMessage(result: BmsVersionCheckResult): string {

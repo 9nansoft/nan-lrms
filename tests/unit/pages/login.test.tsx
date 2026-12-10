@@ -109,6 +109,35 @@ describe('Login — auth flow characterization (must not change)', () => {
     expect(auth.signIn).not.toHaveBeenCalled();
   });
 
+  it('an unreachable version probe proceeds to sign-in with a soft warning (no dialog)', async () => {
+    stubPreflight({
+      ok: true,
+      hospitalCode: '10670',
+      hospitalName: 'รพ.น่าน',
+      versionCheckWarning: { reason: 'unreachable', minVersion: '4.69.5.1' },
+    });
+    auth.signIn.mockResolvedValue({ error: undefined });
+    const { container } = render(<LoginPage />);
+    await submitSession(container, 'sess-5');
+    expect(await screen.findByRole('status')).toHaveTextContent('ตรวจสอบเวอร์ชั่น HOSxP ไม่สำเร็จ');
+    expect(auth.signIn).toHaveBeenCalledWith('credentials', { sessionId: 'sess-5', redirect: false });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('an invalid_response version probe also proceeds, naming the minimum version', async () => {
+    stubPreflight({
+      ok: true,
+      versionCheckWarning: { reason: 'invalid_response', minVersion: '4.69.5.1' },
+    });
+    auth.signIn.mockResolvedValue({ error: undefined });
+    const { container } = render(<LoginPage />);
+    await submitSession(container, 'sess-6');
+    const banner = await screen.findByRole('status');
+    expect(banner).toHaveTextContent('การตอบกลับไม่ถูกต้อง');
+    expect(banner).toHaveTextContent('4.69.5.1');
+    expect(auth.signIn).toHaveBeenCalled();
+  });
+
   it('a malformed preflight reply is a Thai retry message', async () => {
     stubPreflight(null);
     const { container } = render(<LoginPage />);

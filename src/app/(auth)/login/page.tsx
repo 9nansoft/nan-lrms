@@ -20,6 +20,14 @@ import { MIN_BMS_API_VERSION } from '@/lib/bms-version';
 import { mapProviderError, providerLoginStartUrl } from '@/lib/provider-login';
 import { setSessionCookie, setMarketplaceToken } from '@/utils/bms-session-storage';
 
+// Soft, non-blocking notice shown when the HOSxP version probe could not be
+// completed (tunnel unreachable / unreadable reply). Unlike `VersionRejection`
+// this never prevents sign-in.
+interface VersionCheckWarning {
+  reason: 'unreachable' | 'invalid_response';
+  minVersion: string;
+}
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -27,6 +35,7 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [accessDenied, setAccessDenied] = useState<AccessDeniedInfo | null>(null);
   const [versionRejection, setVersionRejection] = useState<VersionRejection | null>(null);
+  const [versionCheckWarning, setVersionCheckWarning] = useState<VersionCheckWarning | null>(null);
   const [loading, setLoading] = useState(false);
   const autoLoginAttempted = useRef(false);
 
@@ -53,6 +62,7 @@ function LoginForm() {
     setError(null);
     setAccessDenied(null);
     setVersionRejection(null);
+    setVersionCheckWarning(null);
 
     try {
       const trimmed = id.trim();
@@ -78,6 +88,10 @@ function LoginForm() {
         currentVersion?: string;
         minVersion?: string;
         message?: string;
+        versionCheckWarning?: {
+          reason?: string;
+          minVersion?: string;
+        };
       } | null;
 
       if (!preflight) {
@@ -113,6 +127,20 @@ function LoginForm() {
           setError(preflight.message ?? 'Session ID ไม่ถูกต้องหรือหมดอายุ');
         }
         return;
+      }
+
+      // A failed version probe (tunnel down / unreadable reply) is not proof
+      // of an outdated HOSxP — proceed with sign-in but tell the user the
+      // check was skipped, so an outdated HOSxP surfaces later as feature
+      // errors rather than a false "must update" wall.
+      if (preflight.versionCheckWarning) {
+        setVersionCheckWarning({
+          reason:
+            preflight.versionCheckWarning.reason === 'invalid_response'
+              ? 'invalid_response'
+              : 'unreachable',
+          minVersion: preflight.versionCheckWarning.minVersion ?? MIN_BMS_API_VERSION,
+        });
       }
 
       const result = await signIn('credentials', {
@@ -222,6 +250,14 @@ function LoginForm() {
                     )}
                   </>
                 ) : null}
+              </div>
+            )}
+
+            {versionCheckWarning && (
+              <div role="status" className="rounded-xl border border-warn/40 bg-warn-tint p-3 text-body text-warn-text">
+                {versionCheckWarning.reason === 'invalid_response'
+                  ? `ตรวจสอบเวอร์ชั่น HOSxP ไม่สำเร็จ (การตอบกลับไม่ถูกต้อง) — ระบบอนุญาตให้เข้าใช้งานก่อน หาก HOSxP ยังเก่ากว่า ${versionCheckWarning.minVersion} ฟีเจอร์บางส่วนอาจใช้งานไม่ได้`
+                  : `ตรวจสอบเวอร์ชั่น HOSxP ไม่สำเร็จ (BMS Tunnel ไม่ตอบสนอง) — ระบบอนุญาตให้เข้าใช้งานก่อน หาก HOSxP ยังเก่ากว่า ${versionCheckWarning.minVersion} ฟีเจอร์บางส่วนอาจใช้งานไม่ได้`}
               </div>
             )}
 
