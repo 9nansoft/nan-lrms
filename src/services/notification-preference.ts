@@ -339,3 +339,33 @@ export async function subscribersForEvent(
     detailLevel: toDetailLevel(r.detail_level),
   }));
 }
+
+/**
+ * CIDs that EXPLICITLY enabled `eventKey` for a hospital — deliberately does
+ * NOT apply the zero-children back-compat wildcard. Operational IT alerts such
+ * as `sync_offline` use this so auto-backfilled clinical consult doctors (whose
+ * preference rows have no child rows) never start receiving IT alerts unless
+ * they explicitly opted in on /profile.
+ */
+export async function explicitSubscribersForEvent(
+  db: DatabaseAdapter,
+  hospitalCode: string,
+  eventKey: string,
+): Promise<{ cid: string; detailLevel: NotificationDetailLevel }[]> {
+  const rows = await db.query<{ user_cid: string; detail_level: string | null }>(
+    `SELECT p.user_cid, p.detail_level
+       FROM notification_preferences p
+       INNER JOIN notification_event_subscriptions s
+               ON s.preference_id = p.id
+      WHERE p.hospital_code = ?
+        AND p.moph_line_enabled = true
+        AND s.event_key = ?
+        AND s.enabled = true
+      ORDER BY p.user_cid`,
+    [hospitalCode, eventKey],
+  );
+  return rows.map((r) => ({
+    cid: r.user_cid,
+    detailLevel: toDetailLevel(r.detail_level),
+  }));
+}

@@ -2,7 +2,17 @@
 // Pins the PDPA rule (codex #6c): province-center scope MUST NOT carry patient
 // name/cid; hospital-staff scope MAY carry a limited patient reference.
 import { describe, it, expect } from 'vitest';
-import { buildAlertFlex, buildAlertMessage, alertTitle } from '@/config/moph-alert-templates';
+import {
+  buildAlertFlex,
+  buildAlertMessage,
+  alertTitle,
+  buildSyncOfflineFlex,
+  buildSyncOfflineMessage,
+  syncOfflineTitle,
+  buildStormOutageFlex,
+  buildStormOutageMessage,
+  stormOutageTitle,
+} from '@/config/moph-alert-templates';
 
 const HOSP = 'รพ.ขอนแก่น';
 const CASE = 'ANC-2026-0001';
@@ -217,13 +227,79 @@ describe('buildAlertMessage', () => {
   });
 
   it('omits the anchor when no confirmUrl', () => {
-    const msg = buildAlertMessage({
+    const flex = buildAlertMessage({
       severity: 'high',
       recipientScope: 'hospital_staff',
       hospitalName: HOSP,
       caseRef: CASE,
     });
-    expect(msg.html).not.toContain('<a ');
-    expect(msg.html).not.toContain('href');
+    expect(flex.html).not.toContain('<a ');
+    expect(flex.html).not.toContain('href');
+  });
+});
+
+describe('sync-offline operational templates', () => {
+  it('renders offline Flex + HTML with duration, diagnostic, checklist, and HTML escaping', () => {
+    const input = {
+      kind: 'offline' as const,
+      hospitalName: 'รพ.ปัว',
+      hcode: '10675',
+      lastSyncLabel: '13 ธ.ค. 69 07:00',
+      offlineDurationLabel: '6 ชม. 15 นาที',
+      diagnostic: 'local gateway <401> & token invalid',
+    };
+    expect(syncOfflineTitle(input)).toContain('ขาดการซิงค์ข้อมูล');
+    expect(syncOfflineTitle(input)).toContain('10675');
+
+    const flexJson = JSON.stringify(buildSyncOfflineFlex(input));
+    expect(flexJson).toContain('รพ.ปัว (10675)');
+    expect(flexJson).toContain('6 ชม. 15 นาที');
+    expect(flexJson).toContain('Windows Service');
+    expect(flexJson).toContain('local gateway <401> & token invalid');
+
+    const msg = buildSyncOfflineMessage(input);
+    expect(msg.html).toContain('&lt;401&gt; &amp; token invalid');
+    expect(msg.html).not.toContain('<401>');
+    expect(msg.text).toContain('รพ.ปัว (10675)');
+  });
+
+  it('renders recovered and reminder variants distinctly', () => {
+    const recoveredTitle = syncOfflineTitle({
+      kind: 'recovered',
+      hospitalName: 'รพ.ปัว',
+      hcode: '10675',
+    });
+    expect(recoveredTitle).toContain('กลับมาปกติแล้ว');
+    const recoveredFlex = JSON.stringify(
+      buildSyncOfflineFlex({
+        kind: 'recovered',
+        hospitalName: 'รพ.ปัว',
+        hcode: '10675',
+        lastSyncLabel: '13 ธ.ค. 69 14:00',
+      }),
+    );
+    expect(recoveredFlex).toContain('กลับมาปกติแล้ว');
+    expect(recoveredFlex).not.toContain('Windows Service');
+
+    const reminderTitle = syncOfflineTitle({
+      kind: 'offline',
+      hospitalName: 'รพ.ปัว',
+      hcode: '10675',
+      isReminder: true,
+    });
+    expect(reminderTitle).toContain('แจ้งเตือนซ้ำ');
+  });
+
+  it('renders province storm-outage notice cleanly', () => {
+    const input = {
+      offlineCount: 8,
+      totalEligible: 12,
+      thresholdHours: 6,
+      sampleHospitals: ['รพ.ปัว (10675)', 'รพ.ท่าวังผา (10676)'],
+      checkedAtLabel: '13 ธ.ค. 69 14:00',
+    };
+    expect(stormOutageTitle(input)).toContain('8/12');
+    expect(JSON.stringify(buildStormOutageFlex(input))).toContain('ระงับการแจ้งเตือนรายโรงพยาบาล');
+    expect(buildStormOutageMessage(input).text).toContain('รพ.ปัว (10675)');
   });
 });

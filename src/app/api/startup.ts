@@ -18,6 +18,10 @@ import {
 } from '@/services/audit-retention';
 import { scheduleAssessmentSync, stopAssessmentSync } from '@/services/sync/assessment-schedule';
 import { scheduleAgentBackstop, stopAgentBackstop } from '@/services/sync/agent-backstop';
+import {
+  scheduleSyncOfflineAlerts,
+  stopSyncOfflineAlerts,
+} from '@/services/sync/sync-offline-alerts';
 import { backfillActiveConsultDoctorPrefs } from '@/services/notification-preference';
 import { logger } from '@/lib/logger';
 
@@ -186,6 +190,14 @@ export async function initializeApp(): Promise<void> {
       scheduleAgentBackstop(db);
     }
 
+    // 6c. Sync-offline watchdog. Notifies hospital IT contacts and explicit
+    //     sync_offline subscribers via MOPH Alert (LINE หมอพร้อม) when a
+    //     hospital's last_sync_at goes stale beyond 6 hours (with quiet hours
+    //     and storm suppression). See src/services/sync/sync-offline-alerts.ts.
+    if (process.env.NODE_ENV !== 'test') {
+      scheduleSyncOfflineAlerts(db);
+    }
+
     _flag.done = true;
     const elapsed = Date.now() - startTime;
     logger.info('initialization_completed', { elapsedMs: elapsed });
@@ -201,6 +213,7 @@ export async function shutdownApp(): Promise<void> {
   stopAuditLogRetentionSchedule();
   stopAssessmentSync();
   stopAgentBackstop();
+  stopSyncOfflineAlerts();
   await closeDatabase();
   SseManager.getInstance().destroy();
   _flag.done = false;

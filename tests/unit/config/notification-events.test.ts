@@ -40,6 +40,7 @@ describe('notification event catalog', () => {
       'partograph_critical',
       'referral_incoming',
       'referral_overdue',
+      'sync_offline',
     ]);
   });
 

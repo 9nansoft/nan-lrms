@@ -111,11 +111,11 @@ export const NOTIFICATION_EVENTS: readonly NotificationEvent[] = [
   },
   {
     key: 'sync_offline',
-    tier: 'digest',
+    tier: 'urgent',
     detail: 'aggregate',
     labelTh: 'การเชื่อมต่อข้อมูลขัดข้อง',
-    descriptionTh: 'โรงพยาบาลหยุดส่งข้อมูลเข้าระบบ (ไม่มีข้อมูลผู้ป่วย)',
-    implemented: false,
+    descriptionTh: 'โรงพยาบาลขาดการซิงค์ข้อมูลเกิน 6 ชม. หรือกลับมาซิงค์ปกติแล้ว (ไม่มีข้อมูลผู้ป่วย)',
+    implemented: true,
   },
 ] as const;
 

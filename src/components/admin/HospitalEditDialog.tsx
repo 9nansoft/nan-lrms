@@ -1,11 +1,12 @@
 // HospitalEditDialog — comprehensive hospital settings modal used by the
-// admin page. Six sections:
+// admin page. Seven sections:
 //   1. ข้อมูลทั่วไป      — name, level, province, lat/lon, active
 //   2. แพทย์ที่ปรึกษา    — referral consult doctor contacts for this hospital
-//   3. การเชื่อมต่อ BMS  — per-hospital tunnel URL + live test-connection
-//   4. บันทึกการซิงค์    — per-run progress trail and errors
-//   5. คีย์ Webhook      — create / list / revoke API keys for this hospital
-//   6. ลบข้อมูล          — typed-hcode purge of cached clinical data
+//   3. ผู้ดูแล IT         — hospital IT contacts for 6h sync-offline LINE alerts
+//   4. การเชื่อมต่อ BMS  — per-hospital tunnel URL + live test-connection
+//   5. บันทึกการซิงค์    — per-run progress trail and errors
+//   6. คีย์ Webhook      — create / list / revoke API keys for this hospital
+//   7. ลบข้อมูล          — typed-hcode purge of cached clinical data
 // Each section persists independently via its own endpoint so partial saves
 // don't clobber unrelated fields.
 'use client';
@@ -36,6 +37,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   Eraser,
+  Wrench,
+  Send,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -189,6 +192,19 @@ interface ConsultDoctor {
   updatedAt: string;
 }
 
+interface HospitalItContact {
+  id: string;
+  hospitalId: string;
+  hcode: string;
+  cid: string;
+  name: string;
+  position: string | null;
+  phoneNumber: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface TestResult {
   connected: boolean;
   databaseType?: string;
@@ -202,6 +218,7 @@ interface TestResult {
 type SectionKey =
   | 'general'
   | 'consult'
+  | 'it-contacts'
   | 'tunnel'
   | 'sync-log'
   | 'webhooks'
@@ -277,10 +294,14 @@ function DialogInner({
   const { data: doctorsData } = useSWR<{ doctors: ConsultDoctor[] }>(
     `/api/admin/hospitals/${hospital.hcode}/consult-doctors`,
   );
+  const { data: itContactsData } = useSWR<{ contacts: HospitalItContact[] }>(
+    `/api/admin/hospitals/${hospital.hcode}/it-contacts`,
+  );
   const { data: webhookData } = useSWR<{ keys: WebhookKey[] }>('/api/admin/webhooks');
 
   const service = serviceMeta(hospital.serviceType);
   const doctorCount = doctorsData?.doctors.length;
+  const itContactCount = itContactsData?.contacts.length;
   const webhookCount = useMemo(
     () =>
       (webhookData?.keys ?? []).filter((key) => key.hcode === hospital.hcode && key.isActive)
@@ -310,6 +331,12 @@ function DialogInner({
       label: 'แพทย์ที่ปรึกษา',
       detail: doctorCount === undefined ? 'ผู้ติดต่อ' : `${doctorCount} คน`,
       icon: Users,
+    },
+    {
+      k: 'it-contacts',
+      label: 'ผู้ดูแล IT',
+      detail: itContactCount === undefined ? 'แจ้งเตือนซิงค์' : `${itContactCount} คน`,
+      icon: Wrench,
     },
     { k: 'tunnel', label: 'การเชื่อมต่อ BMS', detail: bmsStatus, icon: Cable },
     {
@@ -429,6 +456,8 @@ function DialogInner({
           <GeneralSection hospital={hospital} onSaved={onSaved} />
         ) : section === 'consult' ? (
           <ConsultDoctorsSection hospital={hospital} />
+        ) : section === 'it-contacts' ? (
+          <ItContactsSection hospital={hospital} />
         ) : section === 'tunnel' ? (
           <TunnelSection hospital={hospital} />
         ) : section === 'sync-log' ? (
@@ -907,6 +936,289 @@ function ConsultDoctorsSection({ hospital }: { hospital: AdminHospital }) {
                   onClick={() => handleDelete(doctor)}
                   className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-label text-danger-text hover:bg-danger-tint"
                   disabled={busy || deleteBusyId === doctor.id}
+                >
+                  <Trash2 aria-hidden="true" className="h-4 w-4" />
+                  ลบ
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────── IT contacts section ─────────────────
+
+function ItContactsSection({ hospital }: { hospital: AdminHospital }) {
+  const { data, isLoading, mutate } = useSWR<{ contacts: HospitalItContact[] }>(
+    `/api/admin/hospitals/${hospital.hcode}/it-contacts`,
+  );
+  const [form, setForm] = useState<DoctorFormState>(EMPTY_DOCTOR_FORM);
+  const [busy, setBusy] = useState(false);
+  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
+  const [testBusyId, setTestBusyId] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    setForm(EMPTY_DOCTOR_FORM);
+    setMessage(null);
+    setDeleteBusyId(null);
+    setTestBusyId(null);
+  }, [hospital.hcode]);
+
+  const contacts = data?.contacts ?? [];
+  const editing = !!form.id;
+  const phoneCount = contacts.filter((contact) => !!contact.phoneNumber).length;
+
+  const setField = (key: keyof DoctorFormState, value: string) => {
+    setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const resetForm = () => {
+    setForm(EMPTY_DOCTOR_FORM);
+    setMessage(null);
+  };
+
+  const startEdit = (contact: HospitalItContact) => {
+    setForm({
+      id: contact.id,
+      cid: contact.cid,
+      name: contact.name,
+      position: contact.position ?? '',
+      phoneNumber: contact.phoneNumber ?? '',
+    });
+    setMessage(null);
+  };
+
+  const handleSave = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const cid = form.cid.trim();
+      const name = form.name.trim();
+      if (!/^\d{13}$/.test(cid)) {
+        throw new Error('CID ต้องเป็นตัวเลข 13 หลัก');
+      }
+      if (!name) {
+        throw new Error('กรุณาระบุชื่อผู้ดูแล IT');
+      }
+
+      const path = editing
+        ? `/api/admin/hospitals/${hospital.hcode}/it-contacts/${form.id}`
+        : `/api/admin/hospitals/${hospital.hcode}/it-contacts`;
+      const res = await fetch(path, {
+        method: editing ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cid,
+          name,
+          position: form.position.trim() || null,
+          phoneNumber: form.phoneNumber.trim() || null,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(err?.error ?? 'บันทึกไม่สำเร็จ');
+      }
+
+      await mutate();
+      setForm(EMPTY_DOCTOR_FORM);
+      setMessage({ tone: 'ok', text: editing ? 'แก้ไขผู้ดูแล IT สำเร็จ' : 'เพิ่มผู้ดูแล IT สำเร็จ' });
+    } catch (e) {
+      setMessage({ tone: 'error', text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (contact: HospitalItContact) => {
+    if (!confirm(`ลบผู้ดูแล IT ${contact.name}?`)) return;
+    setDeleteBusyId(contact.id);
+    setMessage(null);
+    try {
+      const res = await fetch(
+        `/api/admin/hospitals/${hospital.hcode}/it-contacts/${contact.id}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(err?.error ?? 'ลบไม่สำเร็จ');
+      }
+      if (form.id === contact.id) {
+        setForm(EMPTY_DOCTOR_FORM);
+      }
+      await mutate();
+      setMessage({ tone: 'ok', text: 'ลบผู้ดูแล IT สำเร็จ' });
+    } catch (e) {
+      setMessage({ tone: 'error', text: (e as Error).message });
+    } finally {
+      setDeleteBusyId(null);
+    }
+  };
+
+  const handleTestSend = async (contact: HospitalItContact) => {
+    setTestBusyId(contact.id);
+    setMessage(null);
+    try {
+      const res = await fetch(
+        `/api/admin/hospitals/${hospital.hcode}/it-contacts/${contact.id}/test`,
+        { method: 'POST' },
+      );
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        detail?: string;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(body?.error ?? 'ส่งข้อความทดสอบไม่สำเร็จ');
+      }
+      setMessage({
+        tone: body?.ok ? 'ok' : 'error',
+        text: body?.detail ?? (body?.ok ? 'ส่งข้อความทดสอบสำเร็จ' : 'ส่งข้อความทดสอบไม่สำเร็จ'),
+      });
+    } catch (e) {
+      setMessage({ tone: 'error', text: (e as Error).message });
+    } finally {
+      setTestBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <SectionIntro
+        eyebrow="แจ้งเตือนการซิงค์ขัดข้อง"
+        title="ผู้ดูแล IT ประจำโรงพยาบาล"
+        detail="แจ้งเตือนทาง LINE หมอพร้อม (MOPH Alert) อัตโนมัติเมื่อโรงพยาบาลขาดการซิงค์ข้อมูลเกิน 6 ชม. (ช่วงเวลาเงียบ 22:00–07:59 น. รวบส่งเวลา 08:00 น.) และแจ้งเมื่อกลับมาซิงค์ปกติแล้ว"
+        Icon={Wrench}
+        meta={`${contacts.length} คน · มีเบอร์โทร ${phoneCount} คน`}
+      />
+
+      <div className="rounded-xl border border-border bg-surface-card p-4">
+        <div className="mb-3 flex items-center gap-1.5 text-label">
+          <Wrench aria-hidden="true" className="h-4 w-4 text-brand" />
+          <span className="text-brand">{editing ? 'แก้ไขผู้ดูแล IT' : 'เพิ่มผู้ดูแล IT'}</span>
+          <span className="text-ink-muted">· {hospital.hcode}</span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="CID (13 หลัก สำหรับ LINE หมอพร้อม)">
+            <Input
+              value={form.cid}
+              onChange={(e) => setField('cid', e.target.value.replace(/\D/g, '').slice(0, 13))}
+              placeholder="1234567890123"
+              className="h-11 font-mono text-body"
+              inputMode="numeric"
+              maxLength={13}
+            />
+          </Field>
+          <Field label="ชื่อผู้ดูแล IT">
+            <Input
+              value={form.name}
+              onChange={(e) => setField('name', e.target.value)}
+              placeholder="ชื่อ-สกุล"
+              className="h-11 text-body"
+            />
+          </Field>
+          <Field label="ตำแหน่ง">
+            <div className="relative">
+              <Briefcase aria-hidden="true" className="pointer-events-none absolute left-2 top-3.5 h-4 w-4 text-ink-muted" />
+              <Input
+                value={form.position}
+                onChange={(e) => setField('position', e.target.value)}
+                placeholder="เช่น นักวิชาการคอมพิวเตอร์ / IT"
+                className="h-11 pl-8 text-body"
+              />
+            </div>
+          </Field>
+          <Field label="เบอร์โทรศัพท์">
+            <div className="relative">
+              <Phone aria-hidden="true" className="pointer-events-none absolute left-2 top-3.5 h-4 w-4 text-ink-muted" />
+              <Input
+                value={form.phoneNumber}
+                onChange={(e) => setField('phoneNumber', e.target.value)}
+                placeholder="08x-xxx-xxxx"
+                className="h-11 pl-8 font-mono text-body"
+              />
+            </div>
+          </Field>
+        </div>
+
+        {message ? (
+          message.tone === 'ok' ? (
+            <InlineNotice tone="ok" className="mt-3">{message.text}</InlineNotice>
+          ) : (
+            <ErrorState variant="banner" className="mt-3 rounded-xl border" message={message.text} remedy={DEFAULT_ACTION_REMEDY} />
+          )
+        ) : null}
+
+        <div className="mt-4 flex justify-end gap-2">
+          {editing ? (
+            <Button variant="ghost" onClick={resetForm} disabled={busy} className="h-11">
+              ยกเลิก
+            </Button>
+          ) : null}
+          <Button
+            onClick={handleSave}
+            disabled={busy || !form.cid.trim() || !form.name.trim()}
+            className="h-11 gap-1.5 bg-brand text-white hover:bg-brand-strong"
+          >
+            <Save aria-hidden="true" className="h-4 w-4" />
+            {busy ? 'กำลังบันทึก...' : editing ? 'บันทึกการแก้ไข' : 'เพิ่มผู้ดูแล IT'}
+          </Button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-border bg-surface-card">
+        <div className="grid min-w-[780px] grid-cols-[130px_minmax(170px,1fr)_minmax(110px,150px)_minmax(110px,140px)_190px] gap-2 border-b border-border px-3 py-2 text-label text-ink-muted">
+          <div>CID</div>
+          <div>ชื่อ</div>
+          <div>ตำแหน่ง</div>
+          <div>โทรศัพท์</div>
+          <div className="text-right">จัดการ</div>
+        </div>
+        {isLoading ? (
+          <div className="px-3 py-6 text-center text-body text-ink-muted">กำลังโหลดรายชื่อผู้ดูแล IT...</div>
+        ) : contacts.length === 0 ? (
+          <div className="px-3 py-6 text-center text-body text-ink-muted">ยังไม่มีผู้ดูแล IT สำหรับโรงพยาบาลนี้</div>
+        ) : (
+          contacts.map((contact) => (
+            <div
+              key={contact.id}
+              className="grid min-w-[780px] grid-cols-[130px_minmax(170px,1fr)_minmax(110px,150px)_minmax(110px,140px)_190px] items-center gap-2 border-b border-border px-3 py-2 text-body last:border-b-0"
+            >
+              <code className="font-mono text-caption text-ink-muted">{contact.cid}</code>
+              <div className="truncate font-medium text-ink">{contact.name}</div>
+              <div className="truncate text-ink-muted">{contact.position ?? '—'}</div>
+              <div className="truncate font-mono text-caption text-ink-muted">{contact.phoneNumber ?? '—'}</div>
+              <div className="flex justify-end gap-1">
+                <button
+                  type="button"
+                  aria-label={`ทดสอบส่ง LINE ${contact.name}`}
+                  onClick={() => void handleTestSend(contact)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-label text-brand hover:bg-brand-soft"
+                  disabled={busy || !!deleteBusyId || testBusyId === contact.id}
+                >
+                  <Send aria-hidden="true" className="h-4 w-4" />
+                  {testBusyId === contact.id ? 'ส่ง...' : 'ทดสอบ'}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`แก้ไขผู้ดูแล IT ${contact.name}`}
+                  onClick={() => startEdit(contact)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-label text-ink-muted hover:bg-brand-soft"
+                  disabled={busy || !!deleteBusyId || !!testBusyId}
+                >
+                  <Pencil aria-hidden="true" className="h-4 w-4" />
+                  แก้
+                </button>
+                <button
+                  type="button"
+                  aria-label={`ลบผู้ดูแล IT ${contact.name}`}
+                  onClick={() => void handleDelete(contact)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-label text-danger-text hover:bg-danger-tint"
+                  disabled={busy || deleteBusyId === contact.id || !!testBusyId}
                 >
                   <Trash2 aria-hidden="true" className="h-4 w-4" />
                   ลบ

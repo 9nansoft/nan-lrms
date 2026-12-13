@@ -217,6 +217,7 @@ describe('multi-hospital preference API', () => {
       'partograph_critical',
       'referral_incoming',
       'referral_overdue',
+      'sync_offline',
     ]);
     expect(body.preferences.map((p) => p.hospitalCode)).toContain('10670');
   });

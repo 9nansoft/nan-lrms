@@ -78,6 +78,11 @@ export const MUTATION_ROUTE_POLICIES: Record<string, MutationRoutePolicy> = {
   'src/app/api/admin/hospitals/[hcode]/consult-doctors/[doctorId]/route.ts':
     'session-origin-checked',
   'src/app/api/admin/hospitals/[hcode]/consult-doctors/route.ts': 'session-origin-checked',
+  'src/app/api/admin/hospitals/[hcode]/it-contacts/[contactId]/route.ts':
+    'session-origin-checked',
+  'src/app/api/admin/hospitals/[hcode]/it-contacts/[contactId]/test/route.ts':
+    'session-origin-checked',
+  'src/app/api/admin/hospitals/[hcode]/it-contacts/route.ts': 'session-origin-checked',
   'src/app/api/admin/hospitals/[hcode]/data/route.ts': 'session-origin-checked',
   'src/app/api/admin/hospitals/[hcode]/route.ts': 'session-origin-checked',
   'src/app/api/admin/hospitals/[hcode]/test-connection/route.ts': 'session-origin-checked',

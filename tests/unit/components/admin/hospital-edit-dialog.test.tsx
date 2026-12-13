@@ -8,6 +8,22 @@ import { adminHospital, renderWithSwr, stubMutations } from '../../../helpers/ad
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const MAP = {
   '/api/admin/hospitals/10670/consult-doctors': { doctors: [] },
+  '/api/admin/hospitals/10670/it-contacts': {
+    contacts: [
+      {
+        id: 'it-1',
+        hospitalId: 'h-1',
+        hcode: '10670',
+        cid: '1100500012345',
+        name: 'นายไอที น่าน',
+        position: 'นักวิชาการคอมพิวเตอร์',
+        phoneNumber: '081-234-5678',
+        isActive: true,
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+    ],
+  },
   '/api/admin/webhooks': { keys: [] },
   '/api/admin/provinces': { provinces: [{ code: '40', name: 'น่าน' }] },
   '/api/admin/hospitals/10670/data': { counts: {}, totalRows: 42 },
@@ -54,7 +70,7 @@ describe('HospitalEditDialog — characterization (must not change)', () => {
 describe('HospitalEditDialog — Thai labels on the tokens', () => {
   it('section tabs and header facts are Thai', async () => {
     open();
-    for (const label of ['ข้อมูลทั่วไป', 'แพทย์ที่ปรึกษา', 'การเชื่อมต่อ BMS', 'บันทึกการซิงค์', 'คีย์ Webhook', 'ลบข้อมูล']) {
+    for (const label of ['ข้อมูลทั่วไป', 'แพทย์ที่ปรึกษา', 'ผู้ดูแล IT', 'การเชื่อมต่อ BMS', 'บันทึกการซิงค์', 'คีย์ Webhook', 'ลบข้อมูล']) {
       expect(await screen.findByRole('button', { name: new RegExp(label) })).toBeInTheDocument();
     }
     expect(screen.getByText('ข้อมูลการทำงานของโรงพยาบาล')).toBeInTheDocument();
@@ -82,5 +98,21 @@ describe('HospitalEditDialog — Thai labels on the tokens', () => {
       }),
     );
     expect(await screen.findByText('kklrms_DIALOG_AGENT')).toBeInTheDocument();
+  });
+  it('can view and test-send LINE to an IT contact from the ผู้ดูแล IT section', async () => {
+    const fetchSpy = stubMutations(() => ({
+      ok: true,
+      body: { ok: true, transport: 'v3.1', detail: 'ส่งสำเร็จ — ตรวจสอบ LINE หมอพร้อม' },
+    }));
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: /ผู้ดูแล IT/ }));
+    expect(await screen.findByText('นายไอที น่าน')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /ทดสอบส่ง LINE นายไอที น่าน/ }));
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith('/api/admin/hospitals/10670/it-contacts/it-1/test', {
+        method: 'POST',
+      }),
+    );
+    expect(await screen.findByText(/ส่งสำเร็จ/)).toBeInTheDocument();
   });
 });

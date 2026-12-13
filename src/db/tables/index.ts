@@ -3,6 +3,8 @@ import { hospitalsTable } from './hospitals';
 import { hospitalNodesTable } from './hospital-nodes';
 import { hospitalBmsConfigTable } from './hospital-bms-config';
 import { hospitalConsultDoctorsTable } from './hospital-consult-doctors';
+import { hospitalItContactsTable } from './hospital-it-contacts';
+import { syncOfflineAlertStateTable } from './sync-offline-alert-state';
 import { patientConsultsTable } from './patient-consults';
 import { consultMessagesTable } from './consult-messages';
 import { consultThreadReadsTable } from './consult-thread-reads';
@@ -41,6 +43,8 @@ export {
   hospitalNodesTable,
   hospitalBmsConfigTable,
   hospitalConsultDoctorsTable,
+  hospitalItContactsTable,
+  syncOfflineAlertStateTable,
   patientConsultsTable,
   consultMessagesTable,
   consultThreadReadsTable,
@@ -87,6 +91,8 @@ export const ALL_TABLES: TableDefinition[] = [
   hospitalNodesTable,
   hospitalBmsConfigTable,
   hospitalConsultDoctorsTable,
+  hospitalItContactsTable,
+  syncOfflineAlertStateTable,
   // MOPH Prompt alerts — both reference hospitals, so after hospitalsTable.
   // moph_center_monitors is province-scoped (no FK); moph_alert_log FKs hospitals.
   mophCenterMonitorsTable,

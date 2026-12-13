@@ -19,6 +19,7 @@
 export type AlertSeverity = 'high' | 'emergency' | 'notify';
 export type AlertRecipientScope =
   | 'hospital_staff'
+  | 'hospital_it'
   | 'province_center'
   // Self-subscribed users (notification_preferences row NOT on any admin list).
   // PDPA-safe like province_center: no patient name persisted/rendered —
@@ -62,6 +63,7 @@ const SEVERITY_LABEL_TH: Record<AlertSeverity, string> = {
 
 const SCOPE_LABEL_TH: Record<AlertRecipientScope, string> = {
   hospital_staff: 'ผู้รับผิดชอบ รพ.',
+  hospital_it: 'ผู้ดูแล IT โรงพยาบาล',
   province_center: 'ศูนย์กลางจังหวัด',
   self_subscribed: 'ผู้ลงทะเบียนด้วยตนเอง',
 };
@@ -219,6 +221,207 @@ export function buildAlertMessage(input: BuildAlertFlexInput): AlertMessage {
 
   return {
     html: htmlLines.join(''),
+    text: lines.map(({ text }) => text).join('\n'),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Operational sync-offline / sync-recovered / storm-outage templates (IT ops).
+// Strictly PHI-free: contains ONLY hospital identity, sync timestamps, and
+// infrastructure diagnostics — never any patient identifiers.
+// ---------------------------------------------------------------------------
+
+export interface BuildSyncOfflineAlertInput {
+  kind: 'offline' | 'recovered';
+  hospitalName: string;
+  hcode: string;
+  /** Formatted Thai timestamp of the hospital's last successful sync. */
+  lastSyncLabel: string;
+  /** Human-readable offline duration in Thai (e.g. "6 ชม. 15 นาที"). */
+  offlineDurationLabel?: string | null;
+  /** PHI-free infrastructure diagnostic (e.g. agent heartbeat error or checklist hint). */
+  diagnostic?: string | null;
+  /** True when this is a periodic reminder rather than the first alert of the outage. */
+  isReminder?: boolean;
+}
+
+export interface BuildStormOutageAlertInput {
+  offlineCount: number;
+  totalEligible: number;
+  thresholdHours: number;
+  /** Up to a few sample hospital labels ("รพ.ปัว (10675)") for quick triage. */
+  sampleHospitals: string[];
+  checkedAtLabel: string;
+}
+
+const OPS_COLOR = {
+  offline: '#dc2626',
+  recovered: '#16a34a',
+  storm: '#d97706',
+  muted: '#6b7280',
+} as const;
+
+/** Thai title/alt-text for a hospital sync-offline or recovery LINE alert. */
+export function syncOfflineTitle(input: Pick<BuildSyncOfflineAlertInput, 'kind' | 'hospitalName' | 'hcode' | 'isReminder'>): string {
+  if (input.kind === 'recovered') {
+    return `การซิงค์กลับมาปกติแล้ว — ${input.hospitalName} (${input.hcode})`;
+  }
+  const prefix = input.isReminder ? 'แจ้งเตือนซ้ำ: ขาดการซิงค์ข้อมูล' : 'แจ้งเตือน: ขาดการซิงค์ข้อมูล';
+  return `${prefix} — ${input.hospitalName} (${input.hcode})`;
+}
+
+/** Build a bare LINE Flex bubble for a hospital IT sync-offline or recovery alert (PHI-free). */
+export function buildSyncOfflineFlex(input: BuildSyncOfflineAlertInput): Record<string, unknown> {
+  const isRecovered = input.kind === 'recovered';
+  const headerText = isRecovered
+    ? 'การซิงค์ข้อมูลกลับมาปกติแล้ว'
+    : input.isReminder
+      ? 'แจ้งเตือนซ้ำ: ขาดการซิงค์ข้อมูล'
+      : 'แจ้งเตือน: ขาดการซิงค์ข้อมูล';
+  const headerColor = isRecovered ? OPS_COLOR.recovered : OPS_COLOR.offline;
+
+  const bodyContents: Record<string, unknown>[] = [
+    textBlock(headerText, { weight: 'bold', size: 'xl', color: headerColor }),
+    textBlock(`โรงพยาบาล: ${input.hospitalName} (${input.hcode})`, { weight: 'bold' }),
+    textBlock(`ซิงค์ล่าสุด: ${input.lastSyncLabel}`),
+  ];
+
+  if (!isRecovered && input.offlineDurationLabel) {
+    bodyContents.push(textBlock(`ขาดการซิงค์มาแล้ว: ${input.offlineDurationLabel}`));
+  }
+  if (!isRecovered && input.diagnostic) {
+    bodyContents.push(textBlock(`รายละเอียดล่าสุด: ${input.diagnostic}`, { size: 'sm' }));
+  }
+  if (!isRecovered) {
+    bodyContents.push(
+      textBlock(
+        'แนวทางตรวจสอบ: 1) เช็ค Windows Service ของ NN-LRMS Agent  2) เช็ค HOSxP BMS Gateway และเครือข่ายอินเทอร์เน็ต',
+        { size: 'sm', color: OPS_COLOR.muted },
+      ),
+    );
+  } else {
+    bodyContents.push(
+      textBlock('ระบบได้รับข้อมูลการซิงค์ล่าสุดจากโรงพยาบาลเรียบร้อยแล้ว', {
+        size: 'sm',
+        color: OPS_COLOR.muted,
+      }),
+    );
+  }
+
+  return {
+    type: 'bubble',
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'sm',
+      contents: bodyContents,
+    },
+  };
+}
+
+/** Build the หมอพร้อม app-inbox HTML + plain-text body for sync-offline / recovery (PHI-free). */
+export function buildSyncOfflineMessage(input: BuildSyncOfflineAlertInput): AlertMessage {
+  const isRecovered = input.kind === 'recovered';
+  const headerText = isRecovered
+    ? 'การซิงค์ข้อมูลกลับมาปกติแล้ว'
+    : input.isReminder
+      ? 'แจ้งเตือนซ้ำ: ขาดการซิงค์ข้อมูล'
+      : 'แจ้งเตือน: ขาดการซิงค์ข้อมูล';
+
+  const lines: { text: string; strong?: boolean }[] = [
+    { text: headerText, strong: true },
+    { text: `โรงพยาบาล: ${input.hospitalName} (${input.hcode})`, strong: true },
+    { text: `ซิงค์ล่าสุด: ${input.lastSyncLabel}` },
+  ];
+  if (!isRecovered && input.offlineDurationLabel) {
+    lines.push({ text: `ขาดการซิงค์มาแล้ว: ${input.offlineDurationLabel}` });
+  }
+  if (!isRecovered && input.diagnostic) {
+    lines.push({ text: `รายละเอียดล่าสุด: ${input.diagnostic}` });
+  }
+  if (!isRecovered) {
+    lines.push({
+      text: 'แนวทางตรวจสอบ: 1) เช็ค Windows Service ของ NN-LRMS Agent 2) เช็ค HOSxP BMS Gateway และเครือข่ายอินเทอร์เน็ต',
+    });
+  } else {
+    lines.push({ text: 'ระบบได้รับข้อมูลการซิงค์ล่าสุดจากโรงพยาบาลเรียบร้อยแล้ว' });
+  }
+
+  return {
+    html: lines
+      .map(({ text, strong }) => {
+        const inner = escapeHtml(text);
+        return `<div>${strong ? `<strong>${inner}</strong>` : inner}</div>`;
+      })
+      .join(''),
+    text: lines.map(({ text }) => text).join('\n'),
+  };
+}
+
+/** Thai title/alt-text for a province-wide storm-suppression notice (sent to center monitors). */
+export function stormOutageTitle(input: Pick<BuildStormOutageAlertInput, 'offlineCount' | 'totalEligible'>): string {
+  return `แจ้งเตือนส่วนกลาง: โรงพยาบาลขาดการซิงค์พร้อมกัน ${input.offlineCount}/${input.totalEligible} แห่ง`;
+}
+
+/** Bare LINE Flex bubble when a majority of hospitals go offline simultaneously. */
+export function buildStormOutageFlex(input: BuildStormOutageAlertInput): Record<string, unknown> {
+  const bodyContents: Record<string, unknown>[] = [
+    textBlock('แจ้งเตือนส่วนกลาง: ขาดการซิงค์พร้อมกันหลายแห่ง', {
+      weight: 'bold',
+      size: 'xl',
+      color: OPS_COLOR.storm,
+    }),
+    textBlock(
+      `พบ ${input.offlineCount} จาก ${input.totalEligible} โรงพยาบาลขาดการซิงค์เกิน ${input.thresholdHours} ชม.`,
+      { weight: 'bold' },
+    ),
+    textBlock(`ตรวจสอบเมื่อ: ${input.checkedAtLabel}`, { size: 'sm' }),
+  ];
+  if (input.sampleHospitals.length > 0) {
+    bodyContents.push(
+      textBlock(`ตัวอย่างโรงพยาบาล: ${input.sampleHospitals.join(', ')}`, { size: 'sm' }),
+    );
+  }
+  bodyContents.push(
+    textBlock(
+      'ระบบระงับการแจ้งเตือนรายโรงพยาบาลชั่วคราวเพื่อป้องกันข้อความรบกวน กรุณาตรวจสอบเซิร์ฟเวอร์กลางหรือเครือข่าย BMS',
+      { size: 'sm', color: OPS_COLOR.muted },
+    ),
+  );
+  return {
+    type: 'bubble',
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'sm',
+      contents: bodyContents,
+    },
+  };
+}
+
+/** HTML + plain-text app-inbox body for province-wide storm-suppression notice. */
+export function buildStormOutageMessage(input: BuildStormOutageAlertInput): AlertMessage {
+  const lines: { text: string; strong?: boolean }[] = [
+    { text: 'แจ้งเตือนส่วนกลาง: ขาดการซิงค์พร้อมกันหลายแห่ง', strong: true },
+    {
+      text: `พบ ${input.offlineCount} จาก ${input.totalEligible} โรงพยาบาลขาดการซิงค์เกิน ${input.thresholdHours} ชม.`,
+      strong: true,
+    },
+    { text: `ตรวจสอบเมื่อ: ${input.checkedAtLabel}` },
+  ];
+  if (input.sampleHospitals.length > 0) {
+    lines.push({ text: `ตัวอย่างโรงพยาบาล: ${input.sampleHospitals.join(', ')}` });
+  }
+  lines.push({
+    text: 'ระบบระงับการแจ้งเตือนรายโรงพยาบาลชั่วคราวเพื่อป้องกันข้อความรบกวน กรุณาตรวจสอบเซิร์ฟเวอร์กลางหรือเครือข่าย BMS',
+  });
+  return {
+    html: lines
+      .map(({ text, strong }) => {
+        const inner = escapeHtml(text);
+        return `<div>${strong ? `<strong>${inner}</strong>` : inner}</div>`;
+      })
+      .join(''),
     text: lines.map(({ text }) => text).join('\n'),
   };
 }
