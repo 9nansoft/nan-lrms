@@ -24,6 +24,13 @@ describe('scriptDir', () => {
     expect(scriptDir('/$bunfs/root/agent', '/opt/nn-lrms/agent')).toBe(resolve('/opt/nn-lrms'));
   });
 
+  it.each(['B:/~BUN/root/nn-lrms-agent.exe', 'B:\\~BUN\\root\\nn-lrms-agent.exe'])(
+    'uses process.execPath when argv[1] is a Bun Windows virtual path: %s',
+    (entry) => {
+      expect(scriptDir(entry, '/opt/nn-lrms/nn-lrms-agent.exe')).toBe(resolve('/opt/nn-lrms'));
+    },
+  );
+
   it('uses process.execPath whenever process.pkg is defined', () => {
     (process as { pkg?: unknown }).pkg = { entrypoint: '/snapshot/agent.cjs' };
     try {

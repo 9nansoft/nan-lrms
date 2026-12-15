@@ -105,8 +105,13 @@ export function configPath(): string {
 function isPackagedBinary(entry: string | undefined): boolean {
   if ('pkg' in process && (process as { pkg?: unknown }).pkg !== undefined) return true;
   if (!entry) return false;
-  // Bun compiled binaries report /$bunfs/...; pkg binaries report C:\snapshot\... or /snapshot/...
-  return entry.startsWith('/$bunfs/') || /^(?:[a-zA-Z]:)?[\\/]+snapshot(?:[\\/]|$)/.test(entry);
+  // Bun compiled binaries report /$bunfs/..., or B:/~BUN/... on Windows;
+  // pkg binaries report C:\snapshot\... or /snapshot/...
+  return (
+    entry.startsWith('/$bunfs/') ||
+    /^[a-zA-Z]:[\\/]+~BUN(?:[\\/]|$)/i.test(entry) ||
+    /^(?:[a-zA-Z]:)?[\\/]+snapshot(?:[\\/]|$)/.test(entry)
+  );
 }
 
 /** Directory of the running script (the .mjs, or the packaged .exe). */
