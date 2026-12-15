@@ -30,7 +30,12 @@ import {
   OVST_FIRST_VISIT_FOR_CIDS,
   buildAssessmentMaxPkSql,
 } from '@/config/hosxp-queries';
-import { MATERNITY_ASSESSMENT_FORMS } from '@/config/maternity-assessments';
+import {
+  ASSESSMENT_RECONCILE_INTERVAL_MS,
+  MATERNITY_ASSESSMENT_FORMS,
+} from '@/config/maternity-assessments';
+import { bundleNeedsPush, pullAssessmentBundle, type AssessmentBundle } from '@/lib/assessment-bundle';
+import { createSqlAssessmentSource, type SqlRunner } from '@/lib/assessment-source';
 import { isStaleAdmission } from '@/config/hospital-network';
 import { normalizeHosxpDate } from '@/lib/hosxp-date';
 import { ANC_LAB_ORDER_SQL_LIKE_TERMS, ANC_THALASSEMIA_FIELDS } from '@/config/anc-lab-canon';
@@ -188,8 +193,9 @@ export interface BrowserPushBody {
     visitEvidences: Record<string, unknown>[];
   };
   /** Maternity assessment forms ([LR] แรกรับ / ระยะคลอด / หลังคลอด):
-   *  a TRIGGER only — the server reads the rows from HOSxP itself. */
-  assessments?: { hints: Record<string, number> };
+   *  `hints` is a TRIGGER only — the server reads the rows from HOSxP itself.
+   *  `bundle` carries the rows, from an agent the server cannot read past. */
+  assessments?: { hints: Record<string, number> } | { bundle: AssessmentBundle };
   /**
    * HOSxP connection facts the AGENT may hand the server. The browser never
    * sends these — it onboards through /api/onboarding/hosxp-sync — but an
@@ -854,8 +860,22 @@ export function mapAncBundle(
 
 // ─── Orchestrator ───────────────────────────────────────────────────────────
 
-interface RunOptions {
-  config: ConnectionConfig;
+/** How the pull reaches HOSxP: its BMS API, or the caller's own SQL runner. */
+type HosxpAccess =
+  | { config: ConnectionConfig; runSql?: undefined }
+  | {
+      /**
+       * Runs one SELECT directly on the HOSxP database. The server has no
+       * session for such a hospital, so the assessment rows themselves are
+       * pushed instead of a hint to go and read them.
+       */
+      runSql: SqlRunner;
+      config?: undefined;
+    };
+
+type RunOptions = HosxpAccess & PollOptions;
+
+interface PollOptions {
   marketplaceToken?: string | null;
   /** BMS PasteJSON session id — attached to the push body when available. */
   bmsSessionId?: string | null;
@@ -890,6 +910,7 @@ async function runQuery<T>(sql: string, opts: RunOptions): Promise<T[]> {
   if (opts.signal?.aborted) {
     throw new DOMException('aborted', 'AbortError');
   }
+  if (opts.runSql) return (await opts.runSql(sql)) as T[];
   const res: SqlApiResponse<T> = await executeSql<T>(
     sql,
     opts.config,
@@ -1149,6 +1170,8 @@ export function decideLaborPush(args: {
 let lastPushedActiveKey: string | null = null;
 // Per-tab: when ANC labs last reached the server (see ANC_LAB_PULL_INTERVAL_MS).
 let lastAncLabPullAt: number | null = null;
+// When the assessment window last reached the server (direct SQL runner only).
+let lastAssessmentWindowAt: number | null = null;
 
 /**
  * Ask HOSxP whether a maternity assessment form has a row the server has
@@ -1490,9 +1513,27 @@ export async function runBrowserPoll(opts: RunOptions): Promise<BrowserPollResul
     // column from the metadata and stores the labelled form.
     let assessmentsSection: { hints: Record<string, number> } | null = null;
     let assessmentHints: Record<string, number> | null = null;
+    let assessmentBundle: AssessmentBundle | null = null;
     try {
       const cursors = boot.assessmentCursors ?? {};
-      if (typeof cursors === 'object' && cursors !== null) {
+      if (opts.runSql) {
+        // Without the server's cursors the read would start from row one.
+        if (boot.assessmentCursors) {
+          const includeWindow =
+            lastAssessmentWindowAt === null ||
+            Date.now() - lastAssessmentWindowAt >= ASSESSMENT_RECONCILE_INTERVAL_MS;
+          assessmentBundle = await pullAssessmentBundle(
+            createSqlAssessmentSource(opts.runSql),
+            boot.assessmentCursors,
+            { includeWindow },
+          );
+          const rowsRead = Object.values(assessmentBundle.records).reduce(
+            (n, answer) => n + ('rows' in answer ? answer.rows.length : 0),
+            0,
+          );
+          result.assessments = { rowsRead };
+        }
+      } else if (typeof cursors === 'object' && cursors !== null) {
         assessmentHints = await pullAssessmentHints(opts, cursors as Record<string, string>);
         result.assessments = { rowsRead: Object.keys(assessmentHints ?? {}).length };
         // A new form must reach the server even when the ward itself has
@@ -1571,7 +1612,8 @@ export async function runBrowserPoll(opts: RunOptions): Promise<BrowserPollResul
     // would re-send them each minute even on idle wards. They ride along
     // whenever a push happens anyway (ANC actives make that every cycle at
     // practically all hospitals).
-    if (decision.skip && !newbornsSection && !assessmentsSection) {
+    const bundleWaiting = assessmentBundle !== null && bundleNeedsPush(assessmentBundle);
+    if (decision.skip && !newbornsSection && !assessmentsSection && !bundleWaiting) {
       result.durationMs = Date.now() - startedAt;
       return result;
     }
@@ -1592,7 +1634,9 @@ export async function runBrowserPoll(opts: RunOptions): Promise<BrowserPollResul
     }
     if (newbornsSection) body.newborns = newbornsSection;
     if (referralsSection) body.referrals = referralsSection;
-    if (assessmentHints) body.assessments = { hints: assessmentHints };
+    // Sent even when empty: it tells the server not to look for a session.
+    if (assessmentBundle) body.assessments = { bundle: assessmentBundle };
+    else if (assessmentHints) body.assessments = { hints: assessmentHints };
     // HOSxP connection facts. The server stores them ONLY when it is
     // missing them, so a repeat push is a no-op on the server side.
     //   * the tunnel URL: the AGENT only (it needs the `hosxp:configure`
@@ -1651,6 +1695,7 @@ export async function runBrowserPoll(opts: RunOptions): Promise<BrowserPollResul
     lastPushedActiveKey = decision.activeKey;
     // Only after a successful push: a failed one retries the lab pull next cycle.
     if (ancLabBundle) lastAncLabPullAt = Date.now();
+    if (assessmentBundle?.window) lastAssessmentWindowAt = Date.now();
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
   }

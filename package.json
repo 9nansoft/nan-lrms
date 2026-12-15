@@ -65,6 +65,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "jsdom": "^28.1.0",
+    "mysql2": "^3.26.7",
     "pkg": "^5.8.1",
     "tailwindcss": "^4",
     "typescript": "^5",

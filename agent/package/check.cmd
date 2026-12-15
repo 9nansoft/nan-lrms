@@ -10,7 +10,8 @@ cd /d "%~dp0"
 echo == 1/5 ไฟล์ตั้งค่า ==
 if not exist agent.config.json (
   echo    FAIL — ยังไม่มี agent.config.json
-  echo    คัดลอกจาก agent.example.json แล้วใส่ serverUrl / apiKey / gatewayToken
+  echo    อ่าน HOSxP ผ่าน BMS gateway: คัดลอกจาก agent.example.json
+  echo    เชื่อมฐานข้อมูลตรง: คัดลอกจาก agent.example.database.json
   echo    แล้วรัน check.cmd อีกครั้ง
   exit /b 1
 )
@@ -19,6 +20,7 @@ powershell -NoProfile -Command ^
   "try { $c=Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Write-Host ('    FAIL — agent.config.json ไม่ใช่ JSON ที่ถูกต้อง: ' + $_.Exception.Message); exit 1 };" ^
   "if (-not $c.serverUrl) { Write-Host '    FAIL — ไม่มี serverUrl ใน agent.config.json'; exit 1 };" ^
   "if (-not $c.apiKey -or $c.apiKey -match 'xxxx') { Write-Host '    FAIL — apiKey ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
+  "if ($c.source -eq 'database') { Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' database=' + $c.database.host); exit 0 };" ^
   "if (-not $c.gatewayToken -or $c.gatewayToken -match 'ใส่ gateway token') { Write-Host '    FAIL — gatewayToken ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
   "Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' localGateway=' + $(if ($c.localGateway) { $c.localGateway } else { 'http://127.0.0.1:45011' }))"
 if errorlevel 1 exit /b 1
@@ -27,7 +29,7 @@ echo == 2/5 ตัว agent และตำแหน่งโฟลเดอร�
 if exist nn-lrms-agent.exe (
   echo    OK — พบ nn-lrms-agent.exe
 ) else (
-  echo    FAIL — ไม่พบ nn-lrms-agent.exe (แตกแพ็กผิดโฟลเดอร์?)
+  echo    FAIL — ไม่พบ nn-lrms-agent.exe ^(แตกแพ็กผิดโฟลเดอร์?^)
   exit /b 1
 )
 echo %CD% | findstr /I /B "C:\Users\" >nul
@@ -36,10 +38,11 @@ if not errorlevel 1 (
   echo           แนะนำให้ย้ายไปไว้ที่ C:\NN-LRMS-agent\ ก่อนติดตั้ง service
 )
 
-echo == 3/5 BMS gateway บนเครื่องนี้ + PasteJSON ==
+echo == 3/5 การอ่านข้อมูล HOSxP (ฐานข้อมูลตรง หรือ BMS gateway + PasteJSON) ==
 powershell -NoProfile -Command ^
   "$ErrorActionPreference='SilentlyContinue';" ^
   "$c=Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json;" ^
+  "if ($c.source -eq 'database') { & '.\nn-lrms-agent.exe' --check-db; exit $LASTEXITCODE };" ^
   "$gw=if ($c.localGateway) { $c.localGateway.TrimEnd('/') } else { 'http://127.0.0.1:45011' };" ^
   "try {" ^
   "  $r=Invoke-RestMethod -Uri ($gw + '/api/GetBMSSessionID') -Headers @{Authorization=('Bearer ' + $c.gatewayToken)} -TimeoutSec 10;" ^

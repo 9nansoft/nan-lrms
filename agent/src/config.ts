@@ -6,13 +6,18 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-export interface AgentConfig {
+interface CommonConfig {
   /** NN-LRMS server origin, e.g. https://kk-lrms.bmscloud.in.th */
   serverUrl: string;
   /** Hospital-scoped API key (Authorization: Bearer <apiKey>). */
   apiKey: string;
   /** How often to pull. Default 5 minutes. */
   intervalMinutes: number;
+}
+
+/** Read HOSxP through its BMS gateway (needs the HOSxP program running). */
+export interface GatewayConfig extends CommonConfig {
+  source: 'gateway';
   /** The HOSxP BMS gateway on THIS machine. */
   localGateway: string;
   /**
@@ -29,8 +34,42 @@ export interface AgentConfig {
   marketplaceToken: string | null;
 }
 
+export type DatabaseType = 'mysql' | 'postgresql';
+
+export interface DatabaseConfig {
+  /** 'mysql' also covers MariaDB. */
+  type: DatabaseType;
+  host: string;
+  port: number;
+  /** A read-only account — see create-user-*.sql in the package. */
+  user: string;
+  password: string;
+  database: string;
+  /**
+   * true: encrypted, and the server's certificate must be trusted.
+   * 'skip-verify': encrypted only, for the self-signed certificate MySQL 8
+   * creates for itself. An impostor on the network would not be noticed.
+   */
+  ssl: boolean | 'skip-verify';
+  /** Connections open at once while a cycle runs; none stay open between. */
+  maxConnections: number;
+  queryTimeoutSeconds: number;
+}
+
+/** Read the HOSxP database directly; no HOSxP program is involved. */
+export interface DirectDatabaseConfig extends CommonConfig {
+  source: 'database';
+  database: DatabaseConfig;
+}
+
+export type AgentConfig = GatewayConfig | DirectDatabaseConfig;
+
 export const DEFAULT_INTERVAL_MINUTES = 5;
 export const DEFAULT_LOCAL_GATEWAY = 'http://127.0.0.1:45011';
+export const DEFAULT_MAX_CONNECTIONS = 2;
+export const MAX_CONNECTIONS_LIMIT = 5;
+export const DEFAULT_QUERY_TIMEOUT_SECONDS = 60;
+const DEFAULT_PORT: Record<DatabaseType, number> = { mysql: 3306, postgresql: 5432 };
 
 function fail(message: string): never {
   throw new Error(`[agent] ${message}`);
@@ -75,6 +114,47 @@ export function scriptDir(
   return process.cwd();
 }
 
+function positiveInt(value: unknown, fallback: number): number {
+  return typeof value === 'number' && value >= 1 ? Math.floor(value) : fallback;
+}
+
+function readDatabaseConfig(raw: unknown): DatabaseConfig {
+  if (!raw || typeof raw !== 'object') {
+    fail('source เป็น "database" ต้องมี "database" (type/host/user/password/database)');
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.type !== 'mysql' && obj.type !== 'postgresql') {
+    fail('"database.type" ต้องเป็น "mysql" (รวม MariaDB) หรือ "postgresql"');
+  }
+  const type: DatabaseType = obj.type;
+  const required = (key: string): string => {
+    const value = obj[key];
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      fail(`ต้องมี "database.${key}" ใน agent.config.json`);
+    }
+    // A password may legitimately start or end with a space.
+    return key === 'password' ? value : value.trim();
+  };
+  const ssl = obj.ssl ?? false;
+  if (typeof ssl !== 'boolean' && ssl !== 'skip-verify') {
+    fail('"database.ssl" ต้องเป็น false, true หรือ "skip-verify"');
+  }
+  return {
+    type,
+    host: required('host'),
+    port: positiveInt(obj.port, DEFAULT_PORT[type]),
+    user: required('user'),
+    password: required('password'),
+    database: required('database'),
+    ssl,
+    maxConnections: Math.min(
+      positiveInt(obj.maxConnections, DEFAULT_MAX_CONNECTIONS),
+      MAX_CONNECTIONS_LIMIT,
+    ),
+    queryTimeoutSeconds: positiveInt(obj.queryTimeoutSeconds, DEFAULT_QUERY_TIMEOUT_SECONDS),
+  };
+}
+
 export function loadConfig(path: string = configPath()): AgentConfig {
   if (!existsSync(path)) {
     fail(
@@ -98,6 +178,17 @@ export function loadConfig(path: string = configPath()): AgentConfig {
     typeof obj.intervalMinutes === 'number' && obj.intervalMinutes > 0
       ? Math.floor(obj.intervalMinutes)
       : DEFAULT_INTERVAL_MINUTES;
+  const common = { serverUrl: serverUrl.replace(/\/+$/, ''), apiKey, intervalMinutes };
+
+  // Configs written before the direct-database mode carry no "source".
+  const source = obj.source ?? 'gateway';
+  if (source !== 'gateway' && source !== 'database') {
+    fail('"source" ต้องเป็น "gateway" หรือ "database"');
+  }
+  if (source === 'database') {
+    return { ...common, source, database: readDatabaseConfig(obj.database) };
+  }
+
   const localGateway =
     typeof obj.localGateway === 'string' && obj.localGateway.trim().length > 0
       ? obj.localGateway.trim()
@@ -115,9 +206,8 @@ export function loadConfig(path: string = configPath()): AgentConfig {
       : null;
 
   return {
-    serverUrl: serverUrl.replace(/\/+$/, ''),
-    apiKey,
-    intervalMinutes,
+    ...common,
+    source,
     localGateway: localGateway.replace(/\/+$/, ''),
     gatewayToken,
     marketplaceToken,

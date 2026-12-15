@@ -71,6 +71,86 @@ function laborPatient(an: string): Record<string, unknown> {
   };
 }
 
+describe('POST /api/sync/agent-push — assessment rows from a direct-database agent', () => {
+  const TABLE = 'asm_lr_record_after_birth_nan';
+  const recordedAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
+  const row = (pk: number, over: Record<string, unknown> = {}) => ({
+    [`${TABLE}_id`]: pk,
+    an: 'AG-ASM-1',
+    asm_text2: '138',
+    head_datetime: recordedAt,
+    head_form_id: 309,
+    ...over,
+  });
+  const metadata = {
+    forms: [{ assessment_form_id: 309, assessment_form_table: TABLE, assessment_form_name: 'หลังคลอด' }],
+    items: [
+      {
+        assessment_form_id: 309,
+        assessment_items_column: 'asm_text2',
+        assessment_items_note: 'Systolic',
+        assessment_component_name: 'TextEdit',
+        assessment_data_type: 'VARCHAR(250)',
+      },
+    ],
+  };
+  let rawKey: string;
+
+  beforeEach(async () => {
+    db = await createTestDb();
+    await new SeedOrchestrator().run(db);
+    rawKey = (await createApiKey(db, await hospitalId(), 'NN-LRMS agent', AGENT_SCOPES)).rawKey;
+  });
+  afterEach(async () => {
+    await db.close();
+  });
+
+  const push = (bundle: unknown) =>
+    POST(jsonRequest({ assessments: { bundle } }, rawKey) as never);
+  const stored = () =>
+    db.query<{ source_pk: string; fields_json: unknown }>(
+      'SELECT source_pk, fields_json FROM cached_maternity_assessments ORDER BY source_pk',
+    );
+
+  it('stores the labelled rows without any HOSxP session and moves the cursor', async () => {
+    const res = await push({ records: { [TABLE]: { cursor: '0', rows: [row(8)] } }, metadata });
+    expect(res.status).toBe(200);
+    expect((await res.json()).assessments).toEqual({ upserted: 1, skipped: 0, failed: 0 });
+
+    const rows = await stored();
+    expect(rows.map((r) => r.source_pk)).toEqual([`${TABLE}:8`]);
+    expect(JSON.stringify(rows[0].fields_json)).toContain('Systolic');
+
+    const boot = await (await GET(bootstrapRequest(rawKey) as never)).json();
+    expect(boot.assessmentCursors).toEqual({ [TABLE]: '8' });
+  });
+
+  it('applies an edit and a deletion found by the window', async () => {
+    await push({ records: { [TABLE]: { cursor: '0', rows: [row(8), row(9)] } }, metadata });
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const res = await push({
+      records: { [TABLE]: { cursor: '9', rows: [] } },
+      metadata,
+      window: {
+        since,
+        tables: { [TABLE]: { rows: [row(8, { asm_text2: '150' })], complete: true } },
+      },
+    });
+    expect(res.status).toBe(200);
+    const rows = await stored();
+    expect(rows.map((r) => r.source_pk)).toEqual([`${TABLE}:8`]);
+    expect(JSON.stringify(rows[0].fields_json)).toContain('150');
+  });
+
+  it('ends an idle push clean instead of warning about a missing session', async () => {
+    const id = await hospitalId();
+    await push({ records: { [TABLE]: { cursor: '0', rows: [] } }, metadata: null, window: null });
+    await vi.waitFor(async () => {
+      expect((await getLatestSyncRun(id))?.outcome).toBe('success');
+    });
+  });
+});
+
 describe('POST /api/sync/agent-push — the headless agent path', () => {
   beforeEach(async () => {
     db = await createTestDb();

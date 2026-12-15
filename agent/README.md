@@ -43,18 +43,20 @@ curl -X POST "https://kk-lrms.bmscloud.in.th/api/admin/hospitals/<hcode>/agent-k
 
 คีย์จะแสดงครั้งเดียว มีรูปแบบ `kklrms_...` — เก็บไว้แล้วปิดทิ้งห้ามส่งต่อ
 
-โฟลเดอร์แพ็กเกจ (10 ไฟล์ในข้อ 2) ผู้ดูแลส่วนกลางสร้างด้วย `npm run agent:package`
+โฟลเดอร์แพ็กเกจ (รายการไฟล์ในข้อ 2) ผู้ดูแลส่วนกลางสร้างด้วย `npm run agent:package`
 (คู่มือฝั่งผู้ดูแลส่วนกลาง: [`BUILD.md`](BUILD.md))
 
 ### 2. ติดตั้งบนเครื่องห้องคลอด
 
-ได้**โฟลเดอร์แพ็กเกจ**จากผู้ดูแลส่วนกลาง (11 ไฟล์) แล้ววางไว้ เช่น `C:\NN-LRMS-agent\`
+ได้**โฟลเดอร์แพ็กเกจ**จากผู้ดูแลส่วนกลาง แล้ววางไว้ เช่น `C:\NN-LRMS-agent\`
 
 ```
 nn-lrms-agent.exe            ตัว agent (ไฟล์เดี่ยว ไม่ต้องติดตั้งอะไรเพิ่ม)
 NN-LRMS-agent-service.exe    WinSW (ตัวห่อให้เป็น service)
 NN-LRMS-agent-service.xml    นิยาม service
-agent.example.json           แม่แบบไฟล์ตั้งค่า
+agent.example.json           แม่แบบไฟล์ตั้งค่า (ผ่าน BMS gateway)
+agent.example.database.json  แม่แบบไฟล์ตั้งค่า (ฐานข้อมูลตรง)
+create-user-*.sql            สร้างบัญชีอ่านอย่างเดียวสำหรับแบบฐานข้อมูลตรง
 check.cmd                    ตรวจว่าเครื่องพร้อม
 install-service.cmd           ติดตั้ง service
 uninstall-service.cmd        ถอน service
@@ -73,6 +75,23 @@ copy agent.example.json agent.config.json
    localGateway      = http://127.0.0.1:45011
    marketplaceToken  = <marketplace token ของ รพ.>  (แนะนำให้ใส่ — ดูหัวข้อถัดไป)
 ```
+
+#### เชื่อมฐานข้อมูลตรง (ไม่ต้องมีโปรแกรม HOSxP)
+
+ใช้ `agent.example.database.json` เป็นแม่แบบแทน (`"source": "database"`) แล้ว agent จะอ่านฐานข้อมูล
+HOSxP เอง ไม่ใช้ gateway, PasteJSON หรือ marketplace token ติดตั้งบนเครื่องใดก็ได้ที่ต่อถึงฐานข้อมูล
+และออกอินเทอร์เน็ตไปเซิร์ฟเวอร์ NN-LRMS ได้
+
+1. สร้างบัญชีอ่านอย่างเดียวด้วย `create-user-mysql.sql` หรือ `create-user-postgresql.sql`
+2. กรอก `database` ใน `agent.config.json` (ความหมายของแต่ละค่าอยู่ใน `INSTALL-GUIDE.html`)
+3. ตรวจด้วย `check.cmd` หรือ `nn-lrms-agent.exe --check-db`
+
+- ถ้ามีฐานข้อมูลสำรอง (replica) ให้เชื่อมตัวสำรอง
+- log `cycle_done` มี `dbQueries`, `dbMs` (เวลารวมในฐานข้อมูล) และ `dbSlowestMs` ไว้ดูโหลด
+- แบบประเมิน [LR]: agent ส่งเนื้อฟอร์มไปพร้อมข้อมูลอื่น และอ่านย้อนหลัง 7 วันซ้ำทุกชั่วโมงเพื่อเก็บการแก้ไข/ลบ
+- **ไม่มีระบบสำรอง:** ถ้า agent หยุด เซิร์ฟเวอร์ดึงแทนผ่าน tunnel ไม่ได้ เว้นแต่มีคนเปิด NN-LRMS จาก HOSxP อยู่
+- ต้องอัปเดตเซิร์ฟเวอร์ NN-LRMS ก่อนใช้แบบนี้ ไม่อย่างนั้นแบบประเมินจะไม่เข้า
+- กลับไปใช้ gateway: เปลี่ยน `source` เป็น `"gateway"` ใส่ `gatewayToken` แล้ว restart service
 
 **marketplace token** คืออะไร: โทเคนที่ HOSxP ใช้ปลดล็อกการอ่านข้อมูลจริงผ่าน BMS tunnel
 (ไม่มี token → เลขบัตร/HN ถูกสุ่ม → ข้อมูลที่เซิร์ฟเวอร์ดึงมาผูกกับคนไข้ไม่ได้)

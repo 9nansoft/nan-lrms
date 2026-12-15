@@ -117,6 +117,19 @@ describe('assembleAgentPackage', () => {
     expect(guide).toContain('NN-LRMS');
   });
 
+  it('escapes parentheses in the text of batch blocks', async () => {
+    // cmd.exe ends a block at the first bare ")", even inside an echo: that
+    // once made check.cmd stop after step 2 and diagnose.cmd not run at all.
+    for (const f of TEMPLATE_FILES.filter((name) => name.endsWith('.cmd'))) {
+      const text = await readFile(join(__dirname, '../../../agent/package', f), 'utf8');
+      const bare = text
+        .split('\r\n')
+        .filter((line) => /^\s+echo\b/.test(line) && /(^|[^^])\)/.test(line));
+      expect(bare, f).toEqual([]);
+      expect(text, f).not.toMatch(/^\(\r\n/m);
+    }
+  });
+
   it('explains where to put the WinSW binary', () => {
     expect(winswHint()).toContain('vendor/winsw/WinSW-x64.exe');
   });

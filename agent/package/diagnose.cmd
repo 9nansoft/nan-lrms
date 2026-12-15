@@ -5,23 +5,22 @@ REM NN-LRMS agent — รวบรวมอาการเพื่อหาส�
 REM รันด้วยสิทธิ์ Administrator: diagnose.cmd
 REM ผลลัพธ์ทั้งหมดอยู่ใน diagnose-report.txt ข้างๆ ไฟล์นี้ — ส่งไฟล์นั้นให้ผู้ดูแลได้
 REM ============================================================================
-setlocal enabledelayedexpansion
+setlocal
 cd /d "%~dp0"
 set REPORT=%~dp0diagnose-report.txt
 
 echo กำลังตรวจ… (ดูรายละเอียดใน %REPORT%) > %REPORT%
 
-(
-echo === NN-LRMS agent diagnose ===
-echo เวลา: %DATE% %TIME%
-echo โฟลเดอร์: %CD%
-echo.
+echo === NN-LRMS agent diagnose === >> %REPORT%
+echo เวลา: %DATE% %TIME% >> %REPORT%
+echo โฟลเดอร์: %CD% >> %REPORT%
+echo. >> %REPORT%
 
-echo [1] ไฟล์ในโฟลเดอร์
+echo [1] ไฟล์ในโฟลเดอร์ >> %REPORT%
 dir /b >> %REPORT% 2>&1
 echo. >> %REPORT%
 
-echo [2] checksum เทียบกับ SHA256SUMS.txt
+echo [2] checksum เทียบกับ SHA256SUMS.txt >> %REPORT%
 if not exist SHA256SUMS.txt (
   echo ไม่พบ SHA256SUMS.txt >> %REPORT%
 ) else (
@@ -50,9 +49,11 @@ if exist agent.config.json (
     "$c = Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json;" ^
     "Write-Output ('  serverUrl        = ' + $c.serverUrl);" ^
     "Write-Output ('  intervalMinutes = ' + $c.intervalMinutes);" ^
+    "Write-Output ('  source           = ' + $(if ($c.source) { $c.source } else { 'gateway' }));" ^
+    "if ($c.source -eq 'database') { Write-Output ('  database         = ' + $c.database.type + ' ' + $c.database.host + ':' + $c.database.port + '/' + $c.database.database + ' user=' + $c.database.user) };" ^
     "Write-Output ('  localGateway     = ' + $c.localGateway);" ^
     "Write-Output ('  apiKey           = ' + $(if ($c.apiKey) { $c.apiKey.Substring(0, [Math]::Min(12, $c.apiKey.Length)) + '…' } else { '(ว่าง!)' }));" ^
-    "Write-Output ('  gatewayToken     = ' + $(if ($c.gatewayToken) { 'มีค่า' } else { '(ว่าง!)' }));" ^
+    "Write-Output ('  gatewayToken     = ' + $(if ($c.gatewayToken) { 'มีค่า' } elseif ($c.source -eq 'database') { 'ไม่ใช้' } else { '(ว่าง!)' }));" ^
     "Write-Output ('  marketplaceToken = ' + $(if ($c.marketplaceToken) { 'มีค่า' } else { 'ไม่มี (ปกติ)' }))" >> %REPORT% 2>&1
 ) else (
   echo ไม่พบ agent.config.json — ต้องคัดลอกจาก agent.example.json >> %REPORT%
@@ -75,10 +76,11 @@ if exist nn-lrms-agent.exe (
 )
 echo. >> %REPORT%
 
-echo [6] BMS gateway บนเครื่องนี้ + PasteJSON >> %REPORT%
+echo [6] การอ่านข้อมูล HOSxP: ฐานข้อมูลตรง หรือ BMS gateway + PasteJSON >> %REPORT%
 powershell -NoProfile -Command ^
   "$ErrorActionPreference='SilentlyContinue';" ^
   "$c = Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json;" ^
+  "if ($c.source -eq 'database') { & '.\nn-lrms-agent.exe' --check-db; exit $LASTEXITCODE };" ^
   "$gw = if ($c.localGateway) { $c.localGateway.TrimEnd('/') } else { 'http://127.0.0.1:45011' };" ^
   "try {" ^
   "  $r = Invoke-RestMethod -Uri ($gw + '/api/GetBMSSessionID') -Headers @{Authorization=('Bearer ' + $c.gatewayToken)} -TimeoutSec 10;" ^

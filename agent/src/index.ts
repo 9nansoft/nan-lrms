@@ -1,10 +1,13 @@
 // NN-LRMS agent — the browser tab without the browser.
 //
-// Runs on the hospital's own workstation (the machine that hosts HOSxP and
-// its BMS gateway at 127.0.0.1:45011). Every cycle it pulls the same data
-// the browser pulls — labour, partograph, ANC, newborns, referrals — and
-// pushes it to the NN-LRMS server, so the province dashboard keeps updating
-// even when nobody has a browser tab open.
+// Runs inside the hospital. Every cycle it pulls the same data the browser
+// pulls — labour, partograph, ANC, newborns, referrals — and pushes it to the
+// NN-LRMS server, so the province dashboard keeps updating even when nobody
+// has a browser tab open.
+//
+// It reads HOSxP one of two ways (config "source"):
+//   gateway   the BMS gateway of the HOSxP program on this machine
+//   database  the HOSxP database itself, from any machine that can reach it
 //
 // The pull logic is NOT re-implemented here: it is the very same
 // `runBrowserPoll` the browser tab uses, pointed at a different push URL.
@@ -13,10 +16,14 @@
 // Logging is PHI-free on purpose: counts and status only.
 import './install-fetch';
 import { runBrowserPoll } from '@/lib/browser-poll';
-import { loadConfig } from './config';
+import { loadConfig, type DatabaseConfig, type GatewayConfig } from './config';
 import { acquireSession } from './session';
 import { AGENT_VERSION } from './version';
 import { nextWait, isAuthRefusal } from './backoff';
+import { connectDatabase } from './db/drivers';
+import { openDbSession } from './db/session';
+import { checkDatabase } from './db/check';
+import type { AgentMode } from '@/services/sync/agent-heartbeat';
 
 const config = loadConfig();
 
@@ -42,7 +49,7 @@ function logError(message: string, error: unknown): void {
 
 /** Tell the server the agent is alive — even when there was nothing to send. */
 async function sendHeartbeat(
-  mode: 'local' | 'tunnel' | 'unknown',
+  mode: AgentMode,
   pushed: boolean,
   detail?: string,
 ): Promise<{ authRefused: boolean }> {
@@ -76,6 +83,64 @@ async function sendHeartbeat(
 
 let stopping = false;
 
+const pushTarget = {
+  pushUrl: `${config.serverUrl}/api/sync/agent-push`,
+  authenticityUrl: `${config.serverUrl}/api/sync/agent-authenticity`,
+  pushHeaders: { authorization: `Bearer ${config.apiKey}` },
+};
+
+interface Pull {
+  mode: AgentMode;
+  result: Awaited<ReturnType<typeof runBrowserPoll>>;
+  /** Extra fields for the cycle_done log line. */
+  details: Record<string, unknown>;
+}
+
+async function pullThroughGateway(gateway: GatewayConfig): Promise<Pull> {
+  const session = await acquireSession(
+    gateway.localGateway,
+    gateway.gatewayToken,
+    gateway.marketplaceToken,
+  );
+  const result = await runBrowserPoll({
+    ...pushTarget,
+    config: {
+      apiUrl: session.apiUrl,
+      bearerToken: session.bearerToken,
+      appIdentifier: 'NN-LRMS.Web',
+    },
+    marketplaceToken: session.marketplaceToken,
+    bmsSessionId: session.sessionId,
+    // The gateway reports the hospital's tunnel URL on every cycle; the
+    // server needs it to pull this hospital's data itself (assessments,
+    // the backstop) instead of waiting for a browser tab.
+    hosxpFacts: {
+      bmsUrl: session.bmsUrl,
+      marketplaceToken: session.marketplaceToken,
+    },
+  });
+  return {
+    mode: session.mode,
+    result,
+    details: { sessionExpiresAt: session.expiresAt, gatewayState: session.gatewayState },
+  };
+}
+
+async function pullFromDatabase(database: DatabaseConfig): Promise<Pull> {
+  const session = await openDbSession(() => connectDatabase(database), database.maxConnections);
+  try {
+    const result = await runBrowserPoll({ ...pushTarget, runSql: session.run });
+    const { queries, totalMs, slowestMs } = session.stats();
+    return {
+      mode: 'database',
+      result,
+      details: { dbQueries: queries, dbMs: totalMs, dbSlowestMs: slowestMs },
+    };
+  } finally {
+    await session.close();
+  }
+}
+
 /**
  * One pull-push cycle.
  *
@@ -85,34 +150,14 @@ let stopping = false;
  */
 async function cycle(): Promise<{ blocked: boolean }> {
   const startedAt = Date.now();
-  let mode: 'local' | 'tunnel' | 'unknown' = 'unknown';
+  let mode: AgentMode = 'unknown';
   try {
-    const session = await acquireSession(
-      config.localGateway,
-      config.gatewayToken,
-      config.marketplaceToken,
-    );
-    mode = session.mode;
-
-    const result = await runBrowserPoll({
-      config: {
-        apiUrl: session.apiUrl,
-        bearerToken: session.bearerToken,
-        appIdentifier: 'NN-LRMS.Web',
-      },
-      marketplaceToken: session.marketplaceToken,
-      bmsSessionId: session.sessionId,
-      pushUrl: `${config.serverUrl}/api/sync/agent-push`,
-      authenticityUrl: `${config.serverUrl}/api/sync/agent-authenticity`,
-      pushHeaders: { authorization: `Bearer ${config.apiKey}` },
-      // The gateway reports the hospital's tunnel URL on every cycle; the
-      // server needs it to pull this hospital's data itself (assessments,
-      // the backstop) instead of waiting for a browser tab.
-      hosxpFacts: {
-        bmsUrl: session.bmsUrl,
-        marketplaceToken: session.marketplaceToken,
-      },
-    });
+    const pull =
+      config.source === 'database'
+        ? await pullFromDatabase(config.database)
+        : await pullThroughGateway(config);
+    mode = pull.mode;
+    const { result } = pull;
 
     const assessmentsRead = result.assessments?.rowsRead ?? 0;
     const newbornsRead =
@@ -121,9 +166,8 @@ async function cycle(): Promise<{ blocked: boolean }> {
       (result.referrals?.referoutsRead ?? 0) + (result.referrals?.referinsRead ?? 0);
 
     log('cycle_done', {
-      mode: session.mode,
-      sessionExpiresAt: session.expiresAt,
-      gatewayState: session.gatewayState,
+      mode,
+      ...pull.details,
       pushed: result.pushedToServer,
       ...(!result.pushedToServer && !result.error ? { skipReason: 'no_changes' } : {}),
       ...(result.authenticity ? { authenticity: result.authenticity.status } : {}),
@@ -139,7 +183,7 @@ async function cycle(): Promise<{ blocked: boolean }> {
       ...(result.error ? { error: result.error } : {}),
     });
 
-    const hb = await sendHeartbeat(session.mode, result.pushedToServer, result.error);
+    const hb = await sendHeartbeat(mode, result.pushedToServer, result.error);
     const blocked =
       result.permanentBlock === true ||
       (result.error ? isAuthRefusal(result.error) : false) ||
@@ -157,11 +201,23 @@ async function cycle(): Promise<{ blocked: boolean }> {
 }
 
 async function main(): Promise<void> {
+  // check.cmd and diagnose.cmd: test the database and leave.
+  if (process.argv.includes('--check-db')) {
+    if (config.source !== 'database') {
+      throw new Error('--check-db ใช้ได้เมื่อ "source" เป็น "database" เท่านั้น');
+    }
+    process.exitCode = (await checkDatabase(config.database)) ? 0 : 1;
+    return;
+  }
+
   log('agent_started', {
     version: AGENT_VERSION,
     serverUrl: config.serverUrl,
     intervalMinutes: config.intervalMinutes,
-    localGateway: config.localGateway,
+    source: config.source,
+    ...(config.source === 'gateway'
+      ? { localGateway: config.localGateway }
+      : { database: `${config.database.type}://${config.database.host}:${config.database.port}` }),
   });
 
   const stop = () => {

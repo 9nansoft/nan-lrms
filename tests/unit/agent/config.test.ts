@@ -70,6 +70,7 @@ describe('loadConfig', () => {
       serverUrl: 'https://lrms.example.th',
       apiKey: 'kklrms_abc',
       intervalMinutes: 5,
+      source: 'gateway',
       localGateway: 'http://127.0.0.1:45012',
       gatewayToken: 'gw-secret',
       marketplaceToken: 'mkt-123',
@@ -87,5 +88,71 @@ describe('loadConfig', () => {
     );
 
     expect(() => loadConfig(file)).toThrow(/gatewayToken/);
+  });
+
+  describe('source: database', () => {
+    const base = { serverUrl: 'https://lrms.example.th', apiKey: 'kklrms_abc', source: 'database' };
+    const database = {
+      type: 'mysql',
+      host: '192.168.1.10',
+      user: 'nnlrms',
+      password: 'pw',
+      database: 'hos',
+    };
+    const write = (value: unknown): string => {
+      const file = join(work, 'agent.config.json');
+      writeFileSync(file, JSON.stringify(value));
+      return file;
+    };
+
+    it('needs no gateway token and fills the defaults', () => {
+      expect(loadConfig(write({ ...base, database }))).toEqual({
+        serverUrl: 'https://lrms.example.th',
+        apiKey: 'kklrms_abc',
+        intervalMinutes: 5,
+        source: 'database',
+        database: {
+          ...database,
+          port: 3306,
+          ssl: false,
+          maxConnections: 2,
+          queryTimeoutSeconds: 60,
+        },
+      });
+    });
+
+    it('defaults the port by database type', () => {
+      const config = loadConfig(write({ ...base, database: { ...database, type: 'postgresql' } }));
+      expect(config.source === 'database' && config.database.port).toBe(5432);
+    });
+
+    it('caps the connections so a typo cannot flood the HOSxP database', () => {
+      const config = loadConfig(write({ ...base, database: { ...database, maxConnections: 50 } }));
+      expect(config.source === 'database' && config.database.maxConnections).toBe(5);
+    });
+
+    it('accepts the three TLS settings and nothing else', () => {
+      const ssl = (value: unknown) => {
+        const config = loadConfig(write({ ...base, database: { ...database, ssl: value } }));
+        return config.source === 'database' && config.database.ssl;
+      };
+      expect(ssl(true)).toBe(true);
+      expect(ssl('skip-verify')).toBe('skip-verify');
+      expect(() => ssl('yes')).toThrow(/database\.ssl/);
+    });
+
+    it('names the field that is missing', () => {
+      expect(() => loadConfig(write(base))).toThrow(/"database"/);
+      expect(() => loadConfig(write({ ...base, database: { ...database, host: '' } }))).toThrow(
+        /database\.host/,
+      );
+      expect(() =>
+        loadConfig(write({ ...base, database: { ...database, type: 'oracle' } })),
+      ).toThrow(/database\.type/);
+    });
+
+    it('rejects an unknown source', () => {
+      expect(() => loadConfig(write({ ...base, source: 'db' }))).toThrow(/"source"/);
+    });
   });
 });

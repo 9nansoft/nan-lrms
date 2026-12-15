@@ -9,8 +9,8 @@ setlocal
 cd /d "%~dp0"
 
 if not exist agent.config.json (
-  echo [X] ยังไม่มี agent.config.json — คัดลอกจาก agent.example.json แล้วกรอกให้ครบก่อน
-  echo     ต้องมี: serverUrl / apiKey / gatewayToken
+  echo [X] ยังไม่มี agent.config.json — คัดลอกจากไฟล์ตัวอย่างแล้วกรอกให้ครบก่อน
+  echo     ผ่าน BMS gateway: agent.example.json  /  ฐานข้อมูลตรง: agent.example.database.json
   goto :fail
 )
 

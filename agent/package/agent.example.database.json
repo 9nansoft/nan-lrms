@@ -1,0 +1,17 @@
+{
+  "serverUrl": "https://kk-lrms.bmscloud.in.th",
+  "apiKey": "kklrms_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "intervalMinutes": 5,
+  "source": "database",
+  "database": {
+    "type": "mysql",
+    "host": "192.168.1.10",
+    "port": 3306,
+    "user": "nnlrms_agent",
+    "password": "ใส่รหัสผ่านของบัญชีอ่านอย่างเดียว",
+    "database": "hos",
+    "ssl": false,
+    "maxConnections": 2,
+    "queryTimeoutSeconds": 60
+  }
+}
