@@ -31,6 +31,7 @@ import {
   type SyncRunOutcome,
 } from '@/config/sync-run-status';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import type { AgentMode } from '@/services/sync/agent-heartbeat';
 
 interface SyncStep {
   name: string;
@@ -58,7 +59,7 @@ interface SyncRun {
 interface OverviewAgentHeartbeat {
   at: string;
   version: string;
-  mode: 'local' | 'tunnel' | 'unknown';
+  mode: AgentMode;
   pushed: boolean;
   detail?: string;
   fresh?: boolean;

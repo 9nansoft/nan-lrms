@@ -11,14 +11,18 @@
 // outcome of the last cycle.
 type CacheModule = typeof import('@/lib/cache');
 
+/** How the agent reached HOSxP: its gateway on the same machine, the BMS
+ * tunnel, or the HOSxP database itself. 'unknown' when the cycle failed
+ * before that was decided. */
+export const AGENT_MODES = ['local', 'tunnel', 'database', 'unknown'] as const;
+export type AgentMode = (typeof AGENT_MODES)[number];
+
 export interface AgentHeartbeat {
   /** ISO timestamp of the cycle that produced this heartbeat. */
   at: string;
   /** Agent build version, so an outdated install is visible in the admin UI. */
   version: string;
-  /** Which transport the agent used to reach HOSxP ('unknown' when the
-   * cycle failed before the transport was decided). */
-  mode: 'local' | 'tunnel' | 'unknown';
+  mode: AgentMode;
   /** Did the cycle actually deliver data to the server? */
   pushed: boolean;
   /** PHI-free note — e.g. the error a failed cycle ended with. */

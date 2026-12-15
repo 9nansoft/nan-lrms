@@ -39,8 +39,12 @@
     <p>โดยค่าเริ่มต้น NN-LRMS ดึงข้อมูลจาก HOSxP ผ่าน <b>เบราว์เซอร์</b> ของคนที่เปิดหน้า NN-LRMS ไว้
       ถ้าไม่มีใครเปิดหน้าจอ (กลางคืน วันหยุด หรือไม่มีใครใช้เครื่อง) แดชบอร์ดภาพรวมจังหวัดจะไม่มีตัวเลขใหม่
       ส่วน <b>หน้าห้องคลอด</b> ที่เปิดจาก HOSxP ยังเห็นข้อมูลสดเสมอ เพราะอ่าน HOSxP โดยตรง</p>
-    <p>agent คือเบราว์เซอร์แบบไม่ต้องมีคนเปิด — รันบนเครื่องห้องคลอดตลอด เชื่อมต่อผ่าน BMS gateway ในเครื่อง
-      (ไม่โดนจำกัดจำนวนครั้งต่อวินาที และได้ข้อมูลจริง ไม่ถูกสุ่ม CID/HN) ดึงทุก 5 นาที</p>
+    <p>agent คือเบราว์เซอร์แบบไม่ต้องมีคนเปิด ดึงข้อมูลทุก 5 นาที เลือกวิธีอ่าน HOSxP ได้ 2 แบบ</p>
+    <table>
+      <tr><th>แบบ</th><th>ต้องมี</th><th>เหมาะกับ</th></tr>
+      <tr><td><b>BMS gateway</b><br>(<code>"source": "gateway"</code>)</td><td>โปรแกรม HOSxP และ BMS gateway เปิดอยู่บนเครื่องที่ติดตั้ง agent</td><td>รพ. ที่ใช้ BMS gateway อยู่แล้ว</td></tr>
+      <tr><td><b>ฐานข้อมูลตรง</b><br>(<code>"source": "database"</code>)</td><td>บัญชีฐานข้อมูลแบบอ่านอย่างเดียว ไม่ต้องมี HOSxP บนเครื่อง</td><td>ติดตั้งบนเครื่องใดก็ได้ที่ต่อถึงฐานข้อมูลและออกอินเทอร์เน็ตได้</td></tr>
+    </table>
   </div>
 
   <h2>1. ไฟล์ที่ได้รับ</h2>
@@ -49,7 +53,9 @@
       <div><b>nn-lrms-agent.exe</b>ตัว agent (ไฟล์เดียวจบ ไม่ต้องติดตั้งอะไร)</div>
       <div><b>NN-LRMS-agent-service.exe</b>WinSW (ตัวห่อให้เป็น service)</div>
       <div><b>NN-LRMS-agent-service.xml</b>นิยาม service</div>
-      <div><b>agent.example.json</b>แม่แบบไฟล์ตั้งค่า</div>
+      <div><b>agent.example.json</b>แม่แบบไฟล์ตั้งค่า (มีครบทั้งสองแบบ)</div>
+      <div><b>create-user-mysql.sql</b>สร้างบัญชีอ่านอย่างเดียว MySQL/MariaDB</div>
+      <div><b>create-user-postgresql.sql</b>สร้างบัญชีอ่านอย่างเดียว PostgreSQL</div>
       <div><b>check.cmd</b>ตรวจว่าเครื่องพร้อม</div>
       <div><b>install-service.cmd</b>ติดตั้ง service</div>
       <div><b>uninstall-service.cmd</b>ถอน service</div>
@@ -63,23 +69,53 @@
 
   <h2>2. ใส่ค่าตั้ง</h2>
   <div class="card">
-    <p>คัดลอก <code>agent.example.json</code> เป็น <code>agent.config.json</code> แล้วแก้ 3 ค่านี้</p>
+    <p>คัดลอก <code>agent.example.json</code> เป็น <code>agent.config.json</code> ในไฟล์มีค่าของทั้งสองแบบ
+      agent ใช้เฉพาะแบบที่ระบุใน <code>source</code> ส่วนที่ไม่ใช้ปล่อยเป็นค่าตัวอย่างไว้ได้</p>
+    <p>ค่าของ BMS gateway อยู่ในกลุ่ม <code>gateway</code> ค่าของฐานข้อมูลอยู่ในกลุ่ม <code>database</code>
+      (<code>gateway.token</code> หมายถึง <code>token</code> ในกลุ่ม <code>gateway</code>)</p>
+    <h3>แบบ ก. ผ่าน BMS gateway</h3>
+    <p>ให้ <code>source</code> เป็น <code>"gateway"</code> แล้วแก้ 3 ค่านี้</p>
     <table>
       <tr><th>คีย์</th><th>ค่า</th><th>หมายเหตุ</th></tr>
       <tr><td><code>serverUrl</code></td><td>เช่น <code>https://kk-lrms.bmscloud.in.th</code></td><td>เซิร์ฟเวอร์ NN-LRMS</td></tr>
       <tr><td><code>apiKey</code></td><td><code>kklrms_...</code></td><td>ขอจากผู้ดูแลระบบส่วนกลาง (คีย์แสดงครั้งเดียว)</td></tr>
-      <tr><td><code>gatewayToken</code></td><td>โทเคนของ BMS gateway บนเครื่องนี้</td><td>ขอจาก IT ของ รพ. — เป็นของเครื่องนี้ ไม่ใช่ของจากเซิร์ฟเวอร์</td></tr>
+      <tr><td><code>gateway.token</code></td><td>โทเคนของ BMS gateway บนเครื่องนี้</td><td>ขอจาก IT ของ รพ. — เป็นของเครื่องนี้ ไม่ใช่ของจากเซิร์ฟเวอร์</td></tr>
       <tr><td><code>intervalMinutes</code></td><td><code>5</code></td><td>ดึงทุกกี่นาที</td></tr>
     </table>
-    <div class="note warn"><b>ไฟล์นี้มีความลับ</b> — ปิดสิทธิ์อ่านไฟล์ให้เฉพาะบัญชีที่จะรัน service เท่านั้น</div>
+    <h3>แบบ ข. เชื่อมฐานข้อมูลตรง</h3>
+    <p>1) ให้ผู้ดูแลฐานข้อมูลแก้ค่าใน <code>create-user-mysql.sql</code> หรือ <code>create-user-postgresql.sql</code> แล้วรัน
+      เพื่อสร้างบัญชีที่อ่านได้เฉพาะตารางที่ agent ใช้ (ถ้ามีฐานข้อมูลสำรอง ให้รันที่ตัวหลัก) <b>ห้ามใช้บัญชีที่ HOSxP ใช้งานอยู่</b></p>
+    <p>2) เปลี่ยน <code>source</code> เป็น <code>"database"</code> แล้วใส่ <code>serverUrl</code>,
+      <code>apiKey</code> และค่าใน <code>database</code></p>
+    <table>
+      <tr><th>คีย์</th><th>ค่า</th><th>หมายเหตุ</th></tr>
+      <tr><td><code>type</code></td><td><code>mysql</code> หรือ <code>postgresql</code></td><td>MariaDB ใช้ <code>mysql</code></td></tr>
+      <tr><td><code>host</code> / <code>port</code></td><td>เช่น <code>192.168.1.10</code> / <code>3306</code></td><td>ถ้ามีฐานข้อมูลสำรอง (replica) ให้ใช้ตัวสำรอง PostgreSQL ปกติใช้พอร์ต 5432</td></tr>
+      <tr><td><code>user</code> / <code>password</code> / <code>database</code></td><td>บัญชีจากข้อ 1 และชื่อฐานข้อมูล HOSxP</td><td>ใส่รหัสผ่านจริง แล้วเข้ารหัสตามข้อ 3</td></tr>
+      <tr><td><code>ssl</code></td><td><code>false</code>, <code>true</code> หรือ <code>"skip-verify"</code></td><td>MySQL 8 ที่ใช้ใบรับรองของตัวเองให้ใช้ <code>"skip-verify"</code> (เข้ารหัส แต่ไม่ตรวจว่าเป็นเครื่องตัวจริง ใช้ในเครือข่ายภายในเท่านั้น)</td></tr>
+      <tr><td><code>maxConnections</code></td><td><code>2</code></td><td>จำนวนการเชื่อมต่อพร้อมกัน สูงสุด 5 และปิดทั้งหมดเมื่อจบรอบ</td></tr>
+      <tr><td><code>queryTimeoutSeconds</code></td><td><code>60</code></td><td>คำสั่งที่นานกว่านี้จะถูกยกเลิก</td></tr>
+    </table>
+    <p>3) เข้ารหัสรหัสผ่านฐานข้อมูล ทำบนเครื่องที่จะติดตั้ง agent เพราะค่าที่เข้ารหัสแล้วใช้กับเครื่องอื่นไม่ได้</p>
+    <ol>
+      <li>พิมพ์รหัสผ่านจริงในช่อง <code>password</code> แล้วบันทึก (Encoding เป็น <code>UTF-8</code> ไม่ใช่ <code>UTF-8 with BOM</code>)
+        ถ้ารหัสผ่านมี <code>\</code> หรือ <code>"</code> ให้พิมพ์เป็น <code>\\</code> หรือ <code>\"</code></li>
+      <li>เปิด PowerShell ในโฟลเดอร์ของ agent แล้วรัน <code>.\nn-lrms-agent.exe --protect-config</code>
+        ต้องขึ้นว่า <code>OK — เข้ารหัส database.password แล้ว</code></li>
+      <li>เปิดไฟล์ดูอีกครั้ง ช่อง <code>password</code> จะเป็น <code>dpapi:...</code> ให้ปล่อยไว้ตามนั้น agent ถอดรหัสเอง</li>
+      <li>ทดสอบการเชื่อมต่อด้วย <code>.\nn-lrms-agent.exe --check-db</code> ต้องขึ้นว่า <code>OK — อ่านตารางที่ต้องใช้ได้ครบ</code></li>
+    </ol>
+    <p>ถ้าข้ามข้อนี้ <code>install-service.cmd</code> จะเข้ารหัสให้ตอนติดตั้ง และควรเก็บรหัสผ่านจริงไว้ในที่ปลอดภัย เผื่อต้องย้ายเครื่อง</p>
+    <div class="note warn"><b>ไฟล์นี้มีความลับ</b> — ก่อนติดตั้ง ผู้ใช้อื่นในเครื่องยังเปิดอ่านได้ ตัวติดตั้งจะปิดสิทธิ์ให้ในขั้นตอนที่ 4</div>
   </div>
 
   <h2>3. ตรวจว่าเครื่องพร้อม</h2>
   <div class="card">
     <p>คลิกขวา <code>check.cmd</code> → Run as administrator</p>
-    <pre><code>== 1/5 ไฟล์ตั้งค่า ==                      OK — serverUrl=... localGateway=...
+    <pre><code>== 1/5 ไฟล์ตั้งค่า ==                      OK — serverUrl=... gateway=...
 == 2/5 ตัว agent และตำแหน่งโฟลเดอร์ ==     OK — พบ nn-lrms-agent.exe
-== 3/5 BMS gateway บนเครื่องนี้ + PasteJSON == OK — PasteJSON (hosxp.net) แลก session สำเร็จ
+== 3/5 การอ่านข้อมูล HOSxP ==              OK — PasteJSON (hosxp.net) แลก session สำเร็จ
+                                            หรือ OK — อ่านตารางที่ต้องใช้ได้ครบ (ฐานข้อมูลตรง)
 == 4/5 เซิร์ฟเวอร์ NN-LRMS (/api/health) ==    OK — HTTP 200
 == 5/5 สิทธิ์ API Key (/api/sync/agent-push) == OK — API Key ใช้งานได้ (HTTP 200)</code></pre>
     <p>ผ่านทุกข้อจึงไปขั้นตอนถัดไปได้ ถ้าข้อไหน FAIL ให้ดูหัวข้อ "เจอปัญหา" ท้ายคู่มือ</p>
@@ -88,12 +124,17 @@
   <h2>4. ติดตั้งเป็น service</h2>
   <div class="card">
     <p>คลิกขวา <code>install-service.cmd</code> → Run as administrator จะสั่ง install + start แล้วรอตรวจสถานะ <code>RUNNING</code> ให้</p>
+    <p>ตัวติดตั้งจะปิดสิทธิ์อ่าน <code>agent.config.json</code> เหลือเฉพาะ Administrators, SYSTEM และบัญชีของ service
+      ถ้าจะแก้ไฟล์นี้ภายหลัง ให้เปิด Notepad แบบ Run as administrator แล้ว restart service</p>
+    <p>แบบฐานข้อมูลตรง ตัวติดตั้งจะเข้ารหัสรหัสผ่านฐานข้อมูลด้วย ถอดได้เฉพาะบนเครื่องนั้น
+      ถ้าจะเปลี่ยนรหัสผ่าน ให้เปิด Notepad แบบ Run as administrator พิมพ์รหัสใหม่ทับค่า <code>dpapi:...</code> ทั้งหมด
+      แล้วรัน <code>install-service.cmd</code> แบบ Run as administrator อีกครั้ง</p>
     <p>service จะเริ่มอัตโนมัติเมื่อเปิดเครื่อง และ restart เอง 2 ครั้งถ้าตัว agent ล้ม (30 วินาที และ 60 วินาที)
       แล้วหยุดให้ IT ตรวจจาก log</p>
     <pre><code>NN-LRMS-agent-service.exe status
 Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50</code></pre>
     <p>ในหน้า NN-LRMS: <b>ตั้งค่า → สถานะการซิงค์</b> คอลัมน์ "เริ่มโดย" ของโรงพยาบาลนี้ต้องขึ้น
-      <code>agent ที่ รพ.</code> พร้อมสถานะ <code>agent v... · local</code> และเวลา "ซิงค์ล่าสุด" ต้องเดินเรื่อย</p>
+      <code>agent ที่ รพ.</code> พร้อมสถานะ <code>agent v... · local</code> (หรือ <code>· database</code>) และเวลา "ซิงค์ล่าสุด" ต้องเดินเรื่อย</p>
   </div>
 
   <h2>5. ถอนการติดตั้ง</h2>
@@ -106,6 +147,11 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50</code></pre>
     <table>
       <tr><th>อาการ</th><th>ทำอะไร</th></tr>
       <tr><td>check.cmd: "ยังไม่มี agent.config.json"</td><td>คัดลอก agent.example.json → agent.config.json แล้วกรอก</td></tr>
+      <tr><td>เปิดหรือบันทึก agent.config.json ไม่ได้ (Access denied)</td><td>ไฟล์ถูกปิดสิทธิ์ตอนติดตั้ง → เปิด Notepad แบบ Run as administrator</td></tr>
+      <tr><td>"ถอดรหัส database.password ไม่ได้"</td><td>ไฟล์ถูกคัดลอกมาจากเครื่องอื่น → ใส่รหัสผ่านใหม่เป็นข้อความปกติ แล้วรัน install-service.cmd</td></tr>
+      <tr><td>check.cmd ข้อ 3 FAIL — "อ่านตาราง ... ไม่ได้"</td><td>บัญชียังไม่มีสิทธิ์อ่านตารางนั้น → เพิ่มสิทธิ์ตามไฟล์ create-user-*.sql</td></tr>
+      <tr><td>check.cmd ข้อ 3 FAIL — ต่อฐานข้อมูลไม่ได้</td><td>ทำตามข้อความที่แสดง (host/port, firewall, รหัสผ่าน หรือค่า ssl)</td></tr>
+      <tr><td>ฐานข้อมูลทำงานหนักขึ้น</td><td>ดู <code>dbMs</code> และ <code>dbSlowestMs</code> (มิลลิวินาที) ใน log แล้วเพิ่ม <code>intervalMinutes</code> หรือลด <code>maxConnections</code> เป็น 1</td></tr>
       <tr><td>check.cmd ข้อ 3 FAIL — gateway ไม่ตอบ</td><td>BMS gateway บนเครื่องไม่ทำงาน หรือพอร์ตไม่ใช่ 45011 หรือ gateway token ไม่ถูก</td></tr>
       <tr><td>check.cmd ข้อ 3 FAIL — gateway_state ไม่ใช่ running</td><td>ให้ IT ตรวจสถานะ BMS gateway ของ รพ.</td></tr>
       <tr><td>agent log: "ไม่ได้ bms_session_id"</td><td>gateway ตอบแต่ไม่มี session — ดู gateway_state ใน log</td></tr>

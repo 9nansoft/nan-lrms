@@ -4,7 +4,7 @@
 #   set GATEWAY_TOKEN=<gateway token ของเครื่องนี้>
 #   powershell -ExecutionPolicy Bypass -File probe.ps1
 #
-# หรือใส่ "gatewayToken" ใน agent.config.json ข้างๆ ไฟล์นี้
+# หรือใส่ "gateway.token" ใน agent.config.json ข้างๆ ไฟล์นี้
 #
 # ขั้นตอนที่ probe นี้พิสูจน์:
 #   1. local gateway 127.0.0.1:45011 ตอบ /api/GetBMSSessionID ไหม (ต้องมี gateway token)
@@ -30,14 +30,15 @@ if (-not $GatewayToken) {
   if (Test-Path $cfgPath) {
     try {
       $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
-      if ($cfg.gatewayToken) { $GatewayToken = $cfg.gatewayToken }
+      # ไฟล์ของ agent 1.0.3 ลงไปใช้ gatewayToken ที่ชั้นนอกสุด
+      $GatewayToken = if ($cfg.gateway) { $cfg.gateway.token } else { $cfg.gatewayToken }
     } catch {
       Write-Host "อ่าน agent.config.json ไม่ได้: $($_.Exception.Message)"
     }
   }
 }
 if (-not $GatewayToken) {
-  Write-Host "ไม่พบ gateway token — ตั้งค่า env GATEWAY_TOKEN หรือใส่ gatewayToken ใน agent.config.json"
+  Write-Host "ไม่พบ gateway token — ตั้งค่า env GATEWAY_TOKEN หรือใส่ gateway.token ใน agent.config.json"
   Write-Host "แล้วรันอีกครั้ง"
   exit 1
 }

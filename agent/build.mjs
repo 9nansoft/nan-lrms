@@ -20,7 +20,17 @@ await build({
   target: 'node20',
   outfile: resolve(here, 'dist/agent.mjs'),
   alias: { '@': resolve(repoRoot, 'src') },
-  banner: { js: '#!/usr/bin/env node' },
+  // pg loads its native binding only when asked to; it is not shipped.
+  external: ['pg-native'],
+  // The database drivers are CommonJS and call require() for Node's own
+  // modules, which an ES module does not have.
+  banner: {
+    js: [
+      '#!/usr/bin/env node',
+      "import { createRequire as __createRequire } from 'node:module';",
+      'const require = __createRequire(import.meta.url);',
+    ].join('\n'),
+  },
   logLevel: 'info',
 });
 

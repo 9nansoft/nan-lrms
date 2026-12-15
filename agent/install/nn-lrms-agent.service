@@ -13,8 +13,8 @@ Restart=always
 RestartSec=30
 StandardOutput=append:/var/log/nn-lrms-agent.log
 StandardError=append:/var/log/nn-lrms-agent.log
-# The agent only needs to READ its own config and talk to the local HOSxP
-# gateway (127.0.0.1:45011) and the NN-LRMS server.
+# The agent only needs to READ its own config and talk to HOSxP (its local
+# gateway or its database) and the NN-LRMS server.
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

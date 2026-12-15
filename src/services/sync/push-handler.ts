@@ -21,6 +21,7 @@ import { serverBmsSession } from '@/services/sync/maternity-assessment';
 import { applyHosxpConnectionFacts } from '@/services/sync/hosxp-connection';
 import { decryptSafe } from '@/lib/encryption';
 import { validateTunnelUrl } from '@/lib/bms-tunnel-url';
+import { createBundleAssessmentSource, readAssessmentBundle } from '@/lib/assessment-bundle';
 import { API_KEY_SCOPES } from '@/services/webhook';
 import { SseManager } from '@/lib/sse';
 import {
@@ -98,9 +99,12 @@ interface BrowserPushBody {
   /** Maternity assessment forms ([LR] แรกรับ / ระยะคลอด / หลังคลอด).
    *  HINTS ONLY: the browser reports the newest key of each form so the
    *  server knows something changed. The rows themselves are read by the
-   *  server from HOSxP — a browser cannot put a row into the cache. */
+   *  server from HOSxP — a browser cannot put a row into the cache.
+   *  The AGENT of a hospital the server has no HOSxP session for sends the
+   *  rows itself (`bundle`); narrowed by readAssessmentBundle. */
   assessments?: {
     hints?: Record<string, number>;
+    bundle?: unknown;
   };
   /** HOSxP connection facts the AGENT may hand the server: its gateway
    *  reports the tunnel URL on every cycle, and the marketplace token can be
@@ -693,8 +697,20 @@ export async function handlePush(request: NextRequest, actor: PushActor): Promis
         // backstop pull) running for this hospital must not race this one —
         // its prune could delete rows this pull just wrote. A busy lock is
         // not an error: the scheduler retries within five minutes.
+        const bundle =
+          trigger === 'agent' ? readAssessmentBundle(body.assessments?.bundle) : null;
         const r = await runAssessmentPullExclusively(hospitalId, () =>
-          pullMaternityAssessmentsFromHosxp(db, hospitalId, { bmsSessionId }),
+          pullMaternityAssessmentsFromHosxp(
+            db,
+            hospitalId,
+            bundle
+              ? {
+                  source: createBundleAssessmentSource(bundle),
+                  reconcile: bundle.window !== null,
+                  windowStart: bundle.window?.since,
+                }
+              : { bmsSessionId },
+          ),
         );
         if (r === null) {
           await appendSyncStep(hospitalId, runId, {

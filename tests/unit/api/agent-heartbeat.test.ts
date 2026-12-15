@@ -81,6 +81,13 @@ describe('POST /api/sync/agent-heartbeat', () => {
     expect(beat!.pushed).toBe(true);
   });
 
+  it('tells a direct-database agent from one behind the gateway', async () => {
+    const id = await hospitalId();
+    const key = await createApiKey(db, id, 'NN-LRMS agent', AGENT_SCOPES);
+    await POST(request({ version: '1.1.0', mode: 'database', pushed: true }, key.rawKey) as never);
+    expect((await getAgentHeartbeat(id))!.mode).toBe('database');
+  });
+
   it('keeps a failed cycle visible (pushed=false + detail)', async () => {
     const id = await hospitalId();
     const key = await createApiKey(db, id, 'NN-LRMS agent', AGENT_SCOPES);

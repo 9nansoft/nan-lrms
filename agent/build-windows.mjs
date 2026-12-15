@@ -29,6 +29,8 @@ await build({
   target: 'node18',
   outfile: cjs,
   alias: { '@': resolve(repoRoot, 'src') },
+  // pg loads its native binding only when asked to; it is not shipped.
+  external: ['pg-native'],
   banner: { js: '#!/usr/bin/env node' },
   logLevel: 'info',
 });

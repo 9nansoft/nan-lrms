@@ -35,7 +35,7 @@ curl -L -o vendor/winsw/WinSW-x64.exe \
 npm run agent:package
 ```
 
-ผลลัพธ์: `dist/agent/nn-lrms-agent-<version>-win-x64/` (11 ไฟล์) + `.zip` ถ้าเครื่องมีคำสั่ง `zip`
+ผลลัพธ์: `dist/agent/nn-lrms-agent-<version>-win-x64/` (รายการใน `PACKAGE_FILES` ของ `tools/package-agent.mjs`) + `.zip` ถ้าเครื่องมีคำสั่ง `zip`
 พร้อม `SHA256SUMS.txt` ให้ รพ. ตรวจว่าไฟล์ตรงกับที่ส่ง
 
 | ไฟล์ในแพ็กเกจ | มาจาก |
@@ -43,7 +43,7 @@ npm run agent:package
 | `nn-lrms-agent.exe` | cross-compile ด้วย esbuild + pkg (Node runtime ฝังอยู่ในไฟล์ — 37 MB) |
 | `NN-LRMS-agent-service.exe` | WinSW ที่วางไว้ (เปลี่ยนชื่อ) |
 | `NN-LRMS-agent-service.xml` | `agent/package/NN-LRMS-agent-service.xml` |
-| `agent.example.json` | `agent/package/agent.example.json` |
+| `agent.example.json` / `create-user-*.sql` | `agent/package/` |
 | `check.cmd` / `install-service.cmd` / `uninstall-service.cmd` | `agent/package/` |
 | `INSTALL-GUIDE.html` | `docs/agent-install.html` |
 | `VERSION.txt` / `SHA256SUMS.txt` | เขียนตอนแพ็ก |
@@ -51,14 +51,14 @@ npm run agent:package
 ## build แบบอื่น (ไม่ใช่ของส่ง รพ. — ใช้ตอนพัฒนาเท่านั้น)
 
 ```bash
-npm run build:agent          # → agent/dist/agent.mjs  (Node 20+, ไม่มี dependency — ใช้ทดสอบบน Linux/macOS)
+npm run build:agent          # → agent/dist/agent.mjs  (Node 20+, ไฟล์เดียวจบ — ใช้ทดสอบบน Linux/macOS)
 ```
 
 ผลลัพธ์ทั้งหมดถูก gitignore ไว้ (`dist/`, `vendor/winsw/`) — มาจากการ build เสมอ ไม่มีใคร commit ของ binary
 
 ## สิ่งที่ รพ. แก้เอง
 
-`agent.config.json` — คัดลอกจาก `agent.example.json` แล้วใส่ `serverUrl` / `apiKey` / `gatewayToken`
+`agent.config.json` — คัดลอกจาก `agent.example.json` แล้วใส่ `serverUrl` / `apiKey` / `gateway.token` หรือ `database`
 และ `marketplaceToken` (ถ้ามี — ดูวิธีหาใน `agent/README.md`; agent จะส่งค่านี้ขึ้นเซิร์ฟเวอร์ให้
 เซิร์ฟเวอร์ตั้ง tunnel เอง → ตัวดึง assessment ฝั่งเซิร์ฟเวอร์ทำงานได้โดยไม่ต้องมีแท็บเปิด)
 
@@ -84,9 +84,15 @@ node dist/agent.mjs
 
 ทดสอบกับเซิร์ฟเวอร์จริงก่อนส่ง รพ. — คีย์ที่ใช้ทดสอบควรเป็นคีย์ของ รพ. ทดสอบ (hcode 00000) ไม่ใช่คีย์ของ รพ. จริง
 
+## เพิ่ม query ที่ใช้ตารางใหม่
+
+โหมดฐานข้อมูลตรงใช้บัญชีที่อ่านได้เฉพาะตารางที่ระบุ ถ้า query ใหม่ใช้ตารางเพิ่ม ให้แก้
+`agent/src/db/tables.ts` และ `agent/package/create-user-*.sql` (มีเทสต์ตรวจให้) และแจ้ง รพ. ให้เพิ่มสิทธิ์
+**ก่อน**อัปเดต agent
+
 ## เวอร์ชัน
 
-แก้ `agent/src/version.ts` (`AGENT_VERSION`) แล้ว build ใหม่ — เวอร์ชันจะไปโผล่ใน heartbeat ที่
+แก้ `agent/version.json` แล้ว build ใหม่ — เวอร์ชันจะไปโผล่ใน heartbeat ที่
 เซิร์ฟเวอร์เก็บไว้ ดูได้จาก log ของ agent และจากหน้า admin (ถ้าต่อ UI heartbeat เสร็จ)
 
 ## แก้ปัญหา

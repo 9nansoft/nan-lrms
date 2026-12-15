@@ -14,7 +14,7 @@ import { ensureInit } from '@/lib/ensure-init';
 import { logger } from '@/lib/logger';
 import { readBearer, resolveApiKeyActor } from '@/services/sync/push-auth';
 import { API_KEY_SCOPES } from '@/services/webhook';
-import { recordAgentHeartbeat } from '@/services/sync/agent-heartbeat';
+import { AGENT_MODES, recordAgentHeartbeat } from '@/services/sync/agent-heartbeat';
 import { SseManager } from '@/lib/sse';
 import { ConnectionStatus } from '@/types/domain';
 
@@ -50,8 +50,7 @@ export async function POST(request: NextRequest) {
     const version = typeof body.version === 'string' ? body.version.slice(0, 32) : 'unknown';
     // 'unknown' is the agent's honest answer when its cycle failed before
     // the transport (local vs tunnel) had been decided.
-    const mode: 'local' | 'tunnel' | 'unknown' =
-      body.mode === 'tunnel' ? 'tunnel' : body.mode === 'unknown' ? 'unknown' : 'local';
+    const mode = AGENT_MODES.find((known) => known === body.mode) ?? 'local';
     const pushed = body.pushed === true;
     const detail =
       typeof body.detail === 'string' && body.detail.length > 0

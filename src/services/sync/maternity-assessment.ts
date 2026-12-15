@@ -32,16 +32,16 @@ import { BmsSessionClient } from '@/lib/bms-session';
 import { APP_IDENTIFIER } from '@/lib/bms-browser-client';
 import { logger } from '@/lib/logger';
 import {
-  ASSESSMENT_ROW_LIMIT,
-  buildAssessmentItemsSql,
-  buildAssessmentRecordsSqlFor,
-  buildAssessmentReconcileSqlFor,
-} from '@/config/hosxp-queries';
+  createSqlAssessmentSource,
+  errorMessage,
+  isAssessmentKey,
+  missingFormTable,
+  reconcileWindowStart,
+  type AssessmentSource,
+} from '@/lib/assessment-source';
 import {
   MATERNITY_ASSESSMENT_FORMS,
   ASSESSMENT_METADATA_CACHE_TTL_MS,
-  ASSESSMENT_RECONCILE_WINDOW_DAYS,
-  ASSESSMENT_RECONCILE_WINDOW_MAX_PAGES,
   assessmentFormByKey,
   assessmentFormByTable,
   type MaternityAssessmentForm,
@@ -155,26 +155,6 @@ function protectName(
 ): { value: string; encrypted: boolean } {
   if (!encryptionKey) return { value: '', encrypted: false };
   return { value: encrypt(value, encryptionKey), encrypted: true };
-}
-
-/** The message of a thrown value, for logs and sync steps. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * The form table the database says does not exist, if that is the error.
- *
- * PostgreSQL: `relation "asm_x" does not exist`; MariaDB: `Table
- * 'nanhosxp.asm_x' doesn't exist`. A site that does not use a form must not
- * look like a site whose pull failed.
- */
-function missingFormTable(message: string): string | null {
-  const postgres = /relation\s+"([^"]+)"\s+does not exist/i.exec(message);
-  if (postgres) return postgres[1];
-  const mysql = /table\s+'[^']*\.?([A-Za-z0-9_]+)'\s+doesn't exist/i.exec(message);
-  if (mysql) return mysql[1];
-  return null;
 }
 
 /** The host of a URL, or null when it cannot be read. */
@@ -954,33 +934,6 @@ export async function advanceAssessmentCursors(
 }
 
 /**
- * The start of the reconciliation window, as the plain date BOTH sides
- * compare against.
- *
- * HOSxP stores its clock as a local time without a zone; the sync pins that
- * clock to UTC when it stores `recorded_at` (see `usableTimestamp`), and the
- * prune reads it back with `AT TIME ZONE 'UTC'`. The window read and the
- * cache read therefore compare the SAME naive clock against the SAME
- * literal, whichever timezone the database session runs in — the two sides
- * cannot disagree about which rows are inside the window.
- *
- * The literal is the UTC clock without a zone. The hospital's clock is a few
- * hours ahead of it; a window of days does not care, and both sides shift
- * together.
- */
-function reconcileWindowStart(now: Date): string {
-  const start = new Date(now.getTime() - ASSESSMENT_RECONCILE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
-  // DATE ONLY, no clock. The marketplace's SQL classifier reads a ':' as a
-  // parameter marker, and a statement it cannot classify is refused outright
-  // ("Forbidden — SENSITIVE_BLOCKED: ... parameter marker : not standing
-  // alone"). 'YYYY-MM-DD HH:MM:SS' has two colons; 'YYYY-MM-DD' has none.
-  // A day-granular window start is also what the prune step compares against
-  // ((recorded_at AT TIME ZONE 'UTC') >= since), where a plain date compares
-  // correctly.
-  return start.toISOString().slice(0, 10);
-}
-
-/**
  * The rows of one form to store: the cursor pull and the reconciliation
  * window, each row once.
  *
@@ -1148,6 +1101,13 @@ export async function pullMaternityAssessmentsFromHosxp(
      */
     bmsSessionId?: string | null;
     /**
+     * Rows somebody already read from HOSxP — the agent of a hospital the
+     * server has no session for. Without it the server reads them itself.
+     */
+    source?: AssessmentSource;
+    /** The window `source` was read for (defaults to the current one). */
+    windowStart?: string;
+    /**
      * How long the label cache may be reused (defaults to
      * ASSESSMENT_METADATA_CACHE_TTL_MS).
      */
@@ -1181,28 +1141,42 @@ export async function pullMaternityAssessmentsFromHosxp(
     metadataError: null,
     reconcileError: null,
   };
-  const session =
-    options.bmsUrl && options.jwt
-      ? {
-          bmsUrl: options.bmsUrl,
-          jwt: options.jwt,
-          marketplaceToken: options.marketplaceToken ?? null,
-        }
-      : await serverBmsSession(db, hospitalId, { bmsSessionId: options.bmsSessionId });
-  if (!session) {
-    return {
-      ...empty,
-      error:
-        'no HOSxP session for this hospital — the browser must push its bms_session_id, ' +
-        'or the hospital must be registered with a tunnel URL',
+  let source = options.source;
+  let tunnel: string | null = null;
+  if (!source) {
+    const session =
+      options.bmsUrl && options.jwt
+        ? {
+            bmsUrl: options.bmsUrl,
+            jwt: options.jwt,
+            marketplaceToken: options.marketplaceToken ?? null,
+          }
+        : await serverBmsSession(db, hospitalId, { bmsSessionId: options.bmsSessionId });
+    if (!session) {
+      return {
+        ...empty,
+        error:
+          'no HOSxP session for this hospital — the browser must push its bms_session_id, ' +
+          'or the hospital must be registered with a tunnel URL',
+      };
+    }
+    const client = new BmsSessionClient(session.bmsUrl);
+    const queryOptions = {
+      appIdentifier: APP_IDENTIFIER,
+      marketplaceToken: session.marketplaceToken,
     };
+    tunnel = urlHost(session.bmsUrl);
+    source = createSqlAssessmentSource(async (sql) => {
+      const res = await client.executeQuery(
+        sql,
+        session.bmsUrl,
+        session.jwt,
+        undefined,
+        queryOptions,
+      );
+      return res.data as Record<string, unknown>[];
+    });
   }
-
-  const client = new BmsSessionClient(session.bmsUrl);
-  const queryOptions = {
-    appIdentifier: APP_IDENTIFIER,
-    marketplaceToken: session.marketplaceToken,
-  };
 
   // The purge guard. The admin deleted this hospital's data and suspended
   // every sync path until it is re-onboarded — a pull must not bring the
@@ -1230,23 +1204,17 @@ export async function pullMaternityAssessmentsFromHosxp(
   // hour.
   const reconcile = options.reconcile === true;
   const now = options.now ?? new Date();
-  const windowStart = reconcile ? reconcileWindowStart(now) : null;
+  const windowStart = reconcile ? (options.windowStart ?? reconcileWindowStart(now)) : null;
   const windowRecords: AssessmentRecordsByTable = {};
   const windowComplete: Record<string, boolean> = {};
   const reconcileFailedForms: string[] = [];
 
   for (const form of MATERNITY_ASSESSMENT_FORMS) {
     try {
-      const sql = buildAssessmentRecordsSqlFor(
-        form.table,
-        form.pkColumn,
-        cursors[form.table] ?? '0',
-      );
-      const res = await client.executeQuery(sql, session.bmsUrl, session.jwt, undefined, queryOptions);
-      records[form.table] = res.data as Record<string, unknown>[];
+      records[form.table] = await source.readSince(form, cursors[form.table] ?? '0');
       authoritativePks[form.table] = records[form.table]
         .map((row) => String(row[form.pkColumn]))
-        .filter((key) => /^\d{1,18}$/.test(key));
+        .filter(isAssessmentKey);
     } catch (error) {
       records[form.table] = [];
       authoritativePks[form.table] = [];
@@ -1265,51 +1233,18 @@ export async function pullMaternityAssessmentsFromHosxp(
       logger.error('assessment_form_query_failed', {
         hospitalId,
         formTable: form.table,
-        tunnel: urlHost(session.bmsUrl),
+        tunnel,
         error: errorMessage(error),
       });
     }
 
     if (!reconcile || !windowStart) continue;
     try {
-      // The window is read in PAGES keyed by the primary key: a form with
-      // more rows in the window than one page holds would otherwise never
-      // look complete, and its deletes would never propagate (the prune
-      // steps aside for a form it has not seen whole).
-      const rows: Record<string, unknown>[] = [];
-      let afterPk = '0';
-      let complete = false;
-      for (let page = 0; page < ASSESSMENT_RECONCILE_WINDOW_MAX_PAGES; page += 1) {
-        const sql = buildAssessmentReconcileSqlFor(
-          form.table,
-          form.pkColumn,
-          windowStart,
-          afterPk,
-        );
-        const res = await client.executeQuery(
-          sql,
-          session.bmsUrl,
-          session.jwt,
-          undefined,
-          queryOptions,
-        );
-        const pageRows = res.data as Record<string, unknown>[];
-        rows.push(...pageRows);
-        // A read that hit the limit does not know what it did NOT see —
-        // only a final SHORT page proves the window was seen whole.
-        if (pageRows.length < ASSESSMENT_ROW_LIMIT) {
-          complete = true;
-          break;
-        }
-        const lastKey = String(pageRows[pageRows.length - 1]?.[form.pkColumn]);
-        if (!/^\d{1,18}$/.test(lastKey)) break;
-        afterPk = lastKey;
-      }
-      windowRecords[form.table] = rows;
-      // Reaching the page cap without a short page leaves the form
-      // incomplete on purpose: the prune never deletes from a window it has
-      // not seen whole, and the rows read so far are still stored.
-      windowComplete[form.table] = complete;
+      // An incomplete window is never pruned by; the rows it did return are
+      // still stored.
+      const window = await source.readWindow(form, windowStart);
+      windowRecords[form.table] = window.rows;
+      windowComplete[form.table] = window.complete;
     } catch (error) {
       windowRecords[form.table] = [];
       windowComplete[form.table] = false;
@@ -1322,7 +1257,7 @@ export async function pullMaternityAssessmentsFromHosxp(
       logger.error('assessment_reconcile_query_failed', {
         hospitalId,
         formTable: form.table,
-        tunnel: urlHost(session.bmsUrl),
+        tunnel,
         error: errorMessage(error),
       });
     }
@@ -1462,7 +1397,7 @@ export async function pullMaternityAssessmentsFromHosxp(
   } else {
     let read = false;
     try {
-      metadata = await readAssessmentMetadata(client, session, queryOptions);
+      metadata = await source.readMetadata();
       read = true;
     } catch (error) {
       // The rows still land — without labels they keep their raw HOSxP column
@@ -1567,39 +1502,6 @@ function pulledFormVersions(records: AssessmentRecordsByTable): Map<string, numb
     byTable.set(form.table, ids);
   }
   return byTable;
-}
-
-/** The form names and column labels of the three forms, read from HOSxP. */
-async function readAssessmentMetadata(
-  client: BmsSessionClient,
-  session: { bmsUrl: string; jwt: string },
-  queryOptions: { appIdentifier: string; marketplaceToken: string | null },
-): Promise<{ forms: HosxpAssessmentFormRow[]; items: HosxpAssessmentItemRow[] }> {
-  const tables = MATERNITY_ASSESSMENT_FORMS.map((f) => `'${f.table}'`).join(', ');
-  const formsRes = await client.executeQuery(
-    `SELECT assessment_form_id, assessment_form_table, assessment_form_name
-       FROM assessment_form
-      WHERE assessment_form_table IN (${tables})
-      ORDER BY assessment_form_id DESC`,
-    session.bmsUrl,
-    session.jwt,
-    undefined,
-    queryOptions,
-  );
-  const forms = formsRes.data as unknown as HosxpAssessmentFormRow[];
-  const formIds = forms
-    .map((f) => Number(f.assessment_form_id))
-    .filter((id) => Number.isInteger(id) && id > 0);
-  if (formIds.length === 0) return { forms, items: [] };
-
-  const itemsRes = await client.executeQuery(
-    buildAssessmentItemsSql(formIds),
-    session.bmsUrl,
-    session.jwt,
-    undefined,
-    queryOptions,
-  );
-  return { forms, items: itemsRes.data as unknown as HosxpAssessmentItemRow[] };
 }
 
 async function resolvePatientIds(

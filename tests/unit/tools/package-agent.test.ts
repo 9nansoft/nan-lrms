@@ -117,6 +117,44 @@ describe('assembleAgentPackage', () => {
     expect(guide).toContain('NN-LRMS');
   });
 
+  it('closes agent.config.json to everyone but admins, SYSTEM and the service', async () => {
+    // It holds the API key and, in database mode, the HOSxP password. The
+    // folder usually sits in C:\\, where every local account inherits read.
+    const text = await readFile(
+      join(__dirname, '../../../agent/package/install-service.cmd'),
+      'utf8',
+    );
+    const lines = text.split('\r\n');
+    const lock = lines.findIndex((line) => /^icacls agent\.config\.json .*\/inheritance:r/.test(line));
+    expect(lock).toBeGreaterThan(-1);
+    const granted = [...lines[lock].matchAll(/"\*(S-[\d-]+):(\w+)"/g)].map((m) => [m[1], m[2]]);
+    expect(granted).toEqual([
+      ['S-1-5-32-544', 'F'],
+      ['S-1-5-18', 'F'],
+      ['S-1-5-19', 'R'],
+    ]);
+    // The password is encrypted while the file can still be written.
+    const protect = lines.indexOf('nn-lrms-agent.exe --protect-config');
+    expect(protect).toBeGreaterThan(-1);
+    expect(protect).toBeLessThan(lock);
+    // A failed lock must be said out loud, and it must precede the start.
+    expect(lines[lock + 1]).toBe('if errorlevel 1 (');
+    expect(lock).toBeLessThan(lines.findIndex((line) => / start <nul/.test(line)));
+  });
+
+  it('escapes parentheses in the text of batch blocks', async () => {
+    // cmd.exe ends a block at the first bare ")", even inside an echo: that
+    // once made check.cmd stop after step 2 and diagnose.cmd not run at all.
+    for (const f of TEMPLATE_FILES.filter((name) => name.endsWith('.cmd'))) {
+      const text = await readFile(join(__dirname, '../../../agent/package', f), 'utf8');
+      const bare = text
+        .split('\r\n')
+        .filter((line) => /^\s+echo\b/.test(line) && /(^|[^^])\)/.test(line));
+      expect(bare, f).toEqual([]);
+      expect(text, f).not.toMatch(/^\(\r\n/m);
+    }
+  });
+
   it('explains where to put the WinSW binary', () => {
     expect(winswHint()).toContain('vendor/winsw/WinSW-x64.exe');
   });

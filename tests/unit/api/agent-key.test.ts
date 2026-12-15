@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { AGENT_CONFIG_TEMPLATE } from '@/config/agent-config-template';
 import { NextRequest } from 'next/server';
 
 const mockDb = {
@@ -45,7 +46,11 @@ describe('POST /api/admin/hospitals/[hcode]/agent-key', () => {
 
     const json = await res.json();
     expect(json.agentConfig.serverUrl).toBe('https://nan-lrms.moph.go.th');
-    expect(json.agentConfig.apiKey).toBe(json.key);
+    expect(json.agentConfig).toEqual({
+      ...AGENT_CONFIG_TEMPLATE,
+      serverUrl: 'https://nan-lrms.moph.go.th',
+      apiKey: json.key,
+    });
   });
 
   it('falls back to forwarded host/proto when env vars are unset', async () => {
