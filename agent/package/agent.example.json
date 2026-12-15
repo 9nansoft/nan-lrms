@@ -3,9 +3,11 @@
   "apiKey": "kklrms_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "intervalMinutes": 5,
   "source": "gateway",
-  "localGateway": "http://127.0.0.1:45011",
-  "gatewayToken": "ใส่ gateway token ของเครื่องนี้",
-  "marketplaceToken": null,
+  "gateway": {
+    "url": "http://127.0.0.1:45011",
+    "token": "ใส่ gateway token ของเครื่องนี้",
+    "marketplaceToken": null
+  },
   "database": {
     "type": "mysql",
     "host": "192.168.1.10",

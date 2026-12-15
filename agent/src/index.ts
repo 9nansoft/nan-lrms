@@ -16,7 +16,7 @@
 // Logging is PHI-free on purpose: counts and status only.
 import './install-fetch';
 import { runBrowserPoll } from '@/lib/browser-poll';
-import { configPath, loadConfig, type DatabaseConfig, type GatewayConfig } from './config';
+import { configPath, loadConfig, type DatabaseConfig, type GatewaySettings } from './config';
 import { protectConfigFile } from './secret';
 import { acquireSession } from './session';
 import { AGENT_VERSION } from './version';
@@ -107,10 +107,10 @@ interface Pull {
   details: Record<string, unknown>;
 }
 
-async function pullThroughGateway(gateway: GatewayConfig): Promise<Pull> {
+async function pullThroughGateway(gateway: GatewaySettings): Promise<Pull> {
   const session = await acquireSession(
-    gateway.localGateway,
-    gateway.gatewayToken,
+    gateway.url,
+    gateway.token,
     gateway.marketplaceToken,
   );
   const result = await runBrowserPoll({
@@ -166,7 +166,7 @@ async function cycle(): Promise<{ blocked: boolean }> {
     const pull =
       config.source === 'database'
         ? await pullFromDatabase(config.database)
-        : await pullThroughGateway(config);
+        : await pullThroughGateway(config.gateway);
     mode = pull.mode;
     const { result } = pull;
 
@@ -239,7 +239,7 @@ async function main(): Promise<void> {
     intervalMinutes: config.intervalMinutes,
     source: config.source,
     ...(config.source === 'gateway'
-      ? { localGateway: config.localGateway }
+      ? { localGateway: config.gateway.url }
       : { database: `${config.database.type}://${config.database.host}:${config.database.port}` }),
   });
 

@@ -12,6 +12,7 @@ import { getDatabase } from '@/db/connection';
 import { ensureInit } from '@/lib/ensure-init';
 import { requireAdmin } from '@/lib/admin-guard';
 import { logger } from '@/lib/logger';
+import { AGENT_CONFIG_TEMPLATE } from '@/config/agent-config-template';
 import { createApiKey, API_KEY_SCOPES } from '@/services/webhook';
 
 const AGENT_KEY_LABEL = 'NN-LRMS agent';
@@ -76,15 +77,12 @@ export async function POST(
       key: created.rawKey,
       keyPrefix: created.keyPrefix,
       label: AGENT_KEY_LABEL,
-      // The agent config the hospital needs — admin fills gatewayToken from
-      // the hospital workstation's BMS gateway.
+      // The agent config the hospital needs — its IT picks the source and
+      // fills in the gateway token or the database account.
       agentConfig: {
+        ...AGENT_CONFIG_TEMPLATE,
         serverUrl: resolveAgentServerUrl(request),
         apiKey: created.rawKey,
-        intervalMinutes: 5,
-        localGateway: 'http://127.0.0.1:45011',
-        gatewayToken: 'ใส่ gateway token ของเครื่องนี้',
-        marketplaceToken: null,
       },
     });
   } catch (error) {

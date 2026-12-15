@@ -71,13 +71,15 @@
   <div class="card">
     <p>คัดลอก <code>agent.example.json</code> เป็น <code>agent.config.json</code> ในไฟล์มีค่าของทั้งสองแบบ
       agent ใช้เฉพาะแบบที่ระบุใน <code>source</code> ส่วนที่ไม่ใช้ปล่อยเป็นค่าตัวอย่างไว้ได้</p>
+    <p>ค่าของ BMS gateway อยู่ในกลุ่ม <code>gateway</code> ค่าของฐานข้อมูลอยู่ในกลุ่ม <code>database</code>
+      (<code>gateway.token</code> หมายถึง <code>token</code> ในกลุ่ม <code>gateway</code>)</p>
     <h3>แบบ ก. ผ่าน BMS gateway</h3>
     <p>ให้ <code>source</code> เป็น <code>"gateway"</code> แล้วแก้ 3 ค่านี้</p>
     <table>
       <tr><th>คีย์</th><th>ค่า</th><th>หมายเหตุ</th></tr>
       <tr><td><code>serverUrl</code></td><td>เช่น <code>https://kk-lrms.bmscloud.in.th</code></td><td>เซิร์ฟเวอร์ NN-LRMS</td></tr>
       <tr><td><code>apiKey</code></td><td><code>kklrms_...</code></td><td>ขอจากผู้ดูแลระบบส่วนกลาง (คีย์แสดงครั้งเดียว)</td></tr>
-      <tr><td><code>gatewayToken</code></td><td>โทเคนของ BMS gateway บนเครื่องนี้</td><td>ขอจาก IT ของ รพ. — เป็นของเครื่องนี้ ไม่ใช่ของจากเซิร์ฟเวอร์</td></tr>
+      <tr><td><code>gateway.token</code></td><td>โทเคนของ BMS gateway บนเครื่องนี้</td><td>ขอจาก IT ของ รพ. — เป็นของเครื่องนี้ ไม่ใช่ของจากเซิร์ฟเวอร์</td></tr>
       <tr><td><code>intervalMinutes</code></td><td><code>5</code></td><td>ดึงทุกกี่นาที</td></tr>
     </table>
     <h3>แบบ ข. เชื่อมฐานข้อมูลตรง</h3>
@@ -100,7 +102,7 @@
   <h2>3. ตรวจว่าเครื่องพร้อม</h2>
   <div class="card">
     <p>คลิกขวา <code>check.cmd</code> → Run as administrator</p>
-    <pre><code>== 1/5 ไฟล์ตั้งค่า ==                      OK — serverUrl=... localGateway=...
+    <pre><code>== 1/5 ไฟล์ตั้งค่า ==                      OK — serverUrl=... gateway=...
 == 2/5 ตัว agent และตำแหน่งโฟลเดอร์ ==     OK — พบ nn-lrms-agent.exe
 == 3/5 การอ่านข้อมูล HOSxP ==              OK — PasteJSON (hosxp.net) แลก session สำเร็จ
                                             หรือ OK — อ่านตารางที่ต้องใช้ได้ครบ (ฐานข้อมูลตรง)

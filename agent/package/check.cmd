@@ -21,8 +21,9 @@ powershell -NoProfile -Command ^
   "if (-not $c.serverUrl) { Write-Host '    FAIL — ไม่มี serverUrl ใน agent.config.json'; exit 1 };" ^
   "if (-not $c.apiKey -or $c.apiKey -match 'xxxx') { Write-Host '    FAIL — apiKey ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
   "if ($c.source -eq 'database') { Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' database=' + $c.database.host); if ($c.database.password -notlike 'dpapi:*') { Write-Host '    --   รหัสผ่านฐานข้อมูลยังไม่ได้เข้ารหัส — install-service.cmd จะเข้ารหัสให้' }; exit 0 };" ^
-  "if (-not $c.gatewayToken -or $c.gatewayToken -match 'ใส่ gateway token') { Write-Host '    FAIL — gatewayToken ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
-  "Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' localGateway=' + $(if ($c.localGateway) { $c.localGateway } else { 'http://127.0.0.1:45011' }))"
+  "$g=if ($c.gateway) { $c.gateway } else { @{url=$c.localGateway; token=$c.gatewayToken; marketplaceToken=$c.marketplaceToken} };" ^
+  "if (-not $g.token -or $g.token -match 'ใส่ gateway token') { Write-Host '    FAIL — gateway.token ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
+  "Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' gateway=' + $(if ($g.url) { $g.url } else { 'http://127.0.0.1:45011' }))"
 if errorlevel 1 exit /b 1
 
 echo == 2/5 ตัว agent และตำแหน่งโฟลเดอร์ ==
@@ -43,9 +44,10 @@ powershell -NoProfile -Command ^
   "$ErrorActionPreference='SilentlyContinue';" ^
   "$c=Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json;" ^
   "if ($c.source -eq 'database') { & '.\nn-lrms-agent.exe' --check-db; exit $LASTEXITCODE };" ^
-  "$gw=if ($c.localGateway) { $c.localGateway.TrimEnd('/') } else { 'http://127.0.0.1:45011' };" ^
+  "$g=if ($c.gateway) { $c.gateway } else { @{url=$c.localGateway; token=$c.gatewayToken; marketplaceToken=$c.marketplaceToken} };" ^
+  "$gw=if ($g.url) { $g.url.TrimEnd('/') } else { 'http://127.0.0.1:45011' };" ^
   "try {" ^
-  "  $r=Invoke-RestMethod -Uri ($gw + '/api/GetBMSSessionID') -Headers @{Authorization=('Bearer ' + $c.gatewayToken)} -TimeoutSec 10;" ^
+  "  $r=Invoke-RestMethod -Uri ($gw + '/api/GetBMSSessionID') -Headers @{Authorization=('Bearer ' + $g.token)} -TimeoutSec 10;" ^
   "  if (-not $r.data.bms_session_id) { Write-Host '    FAIL — gateway ไม่ได้ส่ง bms_session_id'; exit 1 };" ^
   "  Write-Host ('    OK — gateway_state=' + $r.data.gateway_state + ' expires_at=' + $r.data.expires_at);" ^
   "  $pj=Invoke-RestMethod -Uri ('https://hosxp.net/phapi/PasteJSON?Action=GET&code=' + [uri]::EscapeDataString($r.data.bms_session_id)) -TimeoutSec 15;" ^

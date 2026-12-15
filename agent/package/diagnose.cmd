@@ -52,10 +52,11 @@ if exist agent.config.json (
     "Write-Output ('  intervalMinutes = ' + $c.intervalMinutes);" ^
     "Write-Output ('  source           = ' + $(if ($c.source) { $c.source } else { 'gateway' }));" ^
     "if ($c.source -eq 'database') { Write-Output ('  database         = ' + $c.database.type + ' ' + $c.database.host + ':' + $c.database.port + '/' + $c.database.database + ' user=' + $c.database.user + ' password=' + $(if ($c.database.password -like 'dpapi:*') { 'เข้ารหัสแล้ว' } elseif ($c.database.password) { 'ยังไม่ได้เข้ารหัส' } else { '(ว่าง!)' })) };" ^
-    "Write-Output ('  localGateway     = ' + $c.localGateway);" ^
+    "$g = if ($c.gateway) { $c.gateway } else { @{url=$c.localGateway; token=$c.gatewayToken; marketplaceToken=$c.marketplaceToken} };" ^
+    "Write-Output ('  gateway.url      = ' + $g.url);" ^
     "Write-Output ('  apiKey           = ' + $(if ($c.apiKey) { $c.apiKey.Substring(0, [Math]::Min(12, $c.apiKey.Length)) + '…' } else { '(ว่าง!)' }));" ^
-    "Write-Output ('  gatewayToken     = ' + $(if ($c.source -eq 'database') { 'ไม่ใช้' } elseif ($c.gatewayToken) { 'มีค่า' } else { '(ว่าง!)' }));" ^
-    "Write-Output ('  marketplaceToken = ' + $(if ($c.marketplaceToken) { 'มีค่า' } else { 'ไม่มี (ปกติ)' }))" >> %REPORT% 2>&1
+    "Write-Output ('  gateway.token    = ' + $(if ($c.source -eq 'database') { 'ไม่ใช้' } elseif ($g.token) { 'มีค่า' } else { '(ว่าง!)' }));" ^
+    "Write-Output ('  marketplaceToken = ' + $(if ($g.marketplaceToken) { 'มีค่า' } else { 'ไม่มี (ปกติ)' }))" >> %REPORT% 2>&1
 ) else (
   echo ไม่พบ agent.config.json — ต้องคัดลอกจาก agent.example.json >> %REPORT%
 )
@@ -82,9 +83,10 @@ powershell -NoProfile -Command ^
   "$ErrorActionPreference='SilentlyContinue';" ^
   "$c = Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json;" ^
   "if ($c.source -eq 'database') { & '.\nn-lrms-agent.exe' --check-db; exit $LASTEXITCODE };" ^
-  "$gw = if ($c.localGateway) { $c.localGateway.TrimEnd('/') } else { 'http://127.0.0.1:45011' };" ^
+  "$g = if ($c.gateway) { $c.gateway } else { @{url=$c.localGateway; token=$c.gatewayToken; marketplaceToken=$c.marketplaceToken} };" ^
+  "$gw = if ($g.url) { $g.url.TrimEnd('/') } else { 'http://127.0.0.1:45011' };" ^
   "try {" ^
-  "  $r = Invoke-RestMethod -Uri ($gw + '/api/GetBMSSessionID') -Headers @{Authorization=('Bearer ' + $c.gatewayToken)} -TimeoutSec 10;" ^
+  "  $r = Invoke-RestMethod -Uri ($gw + '/api/GetBMSSessionID') -Headers @{Authorization=('Bearer ' + $g.token)} -TimeoutSec 10;" ^
   "  Write-Output ('  gateway_state = ' + $r.data.gateway_state + '  expires_at = ' + $r.data.expires_at);" ^
   "  if ($r.data.bms_session_id) {" ^
   "    $pj = Invoke-RestMethod -Uri ('https://hosxp.net/phapi/PasteJSON?Action=GET&code=' + [uri]::EscapeDataString($r.data.bms_session_id)) -TimeoutSec 15;" ^

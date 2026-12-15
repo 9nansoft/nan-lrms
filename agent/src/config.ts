@@ -16,23 +16,27 @@ interface CommonConfig {
   intervalMinutes: number;
 }
 
-/** Read HOSxP through its BMS gateway (needs the HOSxP program running). */
-export interface GatewayConfig extends CommonConfig {
-  source: 'gateway';
+export interface GatewaySettings {
   /** The HOSxP BMS gateway on THIS machine. */
-  localGateway: string;
+  url: string;
   /**
-   * Gateway token — the credential the local gateway asks for before it
-   * hands out a live BMS session (GET /api/GetBMSSessionID). It belongs to
-   * THIS workstation; treat it like a password.
+   * The credential the local gateway asks for before it hands out a live BMS
+   * session (GET /api/GetBMSSessionID). It belongs to THIS workstation; treat
+   * it like a password.
    */
-  gatewayToken: string;
+  token: string;
   /**
    * Marketplace token — HOSxP randomises CID/HN for API calls that arrive
    * without it. Optional when the local gateway is used (the hospital's own
    * gateway serves the real rows).
    */
   marketplaceToken: string | null;
+}
+
+/** Read HOSxP through its BMS gateway (needs the HOSxP program running). */
+export interface GatewayConfig extends CommonConfig {
+  source: 'gateway';
+  gateway: GatewaySettings;
 }
 
 export type DatabaseType = 'mysql' | 'postgresql';
@@ -161,6 +165,33 @@ function readDatabaseConfig(raw: unknown, unprotect: (value: string) => string):
   };
 }
 
+function readGatewaySettings(config: Record<string, unknown>): GatewaySettings {
+  // Agents up to 1.0.3 kept these three at the top level of the file.
+  const raw = (config.gateway ?? {
+    url: config.localGateway,
+    token: config.gatewayToken,
+    marketplaceToken: config.marketplaceToken,
+  }) as Record<string, unknown>;
+  const text = (key: string): string => {
+    const value = raw[key];
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  const token = text('token');
+  if (!token) {
+    fail(
+      'ต้องมี "gateway.token" (โทเคนของ BMS gateway บนเครื่องนี้ — ใช้เรียก /api/GetBMSSessionID)',
+    );
+  }
+  if (token.startsWith('ใส่ gateway token')) {
+    fail('"gateway.token" ยังเป็นค่าตัวอย่าง — ใส่โทเคนของ BMS gateway บนเครื่องนี้');
+  }
+  return {
+    url: (text('url') || DEFAULT_LOCAL_GATEWAY).replace(/\/+$/, ''),
+    token,
+    marketplaceToken: text('marketplaceToken') || null,
+  };
+}
+
 export function loadConfig(
   path: string = configPath(),
   unprotect: (value: string) => string = unprotectSecret,
@@ -198,30 +229,5 @@ export function loadConfig(
     return { ...common, source, database: readDatabaseConfig(obj.database, unprotect) };
   }
 
-  const localGateway =
-    typeof obj.localGateway === 'string' && obj.localGateway.trim().length > 0
-      ? obj.localGateway.trim()
-      : DEFAULT_LOCAL_GATEWAY;
-  const gatewayToken =
-    typeof obj.gatewayToken === 'string' ? obj.gatewayToken.trim() : '';
-  if (!gatewayToken) {
-    fail(
-      'ต้องมี "gatewayToken" (โทเคนของ BMS gateway บนเครื่องนี้ — ใช้เรียก /api/GetBMSSessionID)',
-    );
-  }
-  if (gatewayToken.startsWith('ใส่ gateway token')) {
-    fail('"gatewayToken" ยังเป็นค่าตัวอย่าง — ใส่โทเคนของ BMS gateway บนเครื่องนี้');
-  }
-  const marketplaceToken =
-    typeof obj.marketplaceToken === 'string' && obj.marketplaceToken.trim().length > 0
-      ? obj.marketplaceToken.trim()
-      : null;
-
-  return {
-    ...common,
-    source,
-    localGateway: localGateway.replace(/\/+$/, ''),
-    gatewayToken,
-    marketplaceToken,
-  };
+  return { ...common, source, gateway: readGatewaySettings(obj) };
 }

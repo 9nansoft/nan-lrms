@@ -69,11 +69,15 @@ VERSION.txt / SHA256SUMS.txt เวอร์ชัน + checksum
 copy agent.example.json agent.config.json
    serverUrl         = https://kk-lrms.bmscloud.in.th
    apiKey            = คีย์จากข้อ 1
-   gatewayToken      = <gateway token ของเครื่องนี้>   (ต้องมี — ใช้เรียก GetBMSSessionID)
    intervalMinutes   = 5
-   localGateway      = http://127.0.0.1:45011
-   marketplaceToken  = <marketplace token ของ รพ.>  (แนะนำให้ใส่ — ดูหัวข้อถัดไป)
+   source            = gateway
+   gateway.token             = <gateway token ของเครื่องนี้>   (ต้องมี — ใช้เรียก GetBMSSessionID)
+   gateway.url               = http://127.0.0.1:45011
+   gateway.marketplaceToken  = <marketplace token ของ รพ.>  (แนะนำให้ใส่ — ดูหัวข้อถัดไป)
 ```
+
+ไฟล์ของ agent 1.0.3 ลงไป (`localGateway`, `gatewayToken`, `marketplaceToken` อยู่ชั้นนอกสุด) ยังใช้กับรุ่นนี้ได้
+แต่ไฟล์แบบใหม่ใช้กับ agent รุ่นเก่า**ไม่ได้** ต้องใช้คู่กับ 1.1.0 ขึ้นไป
 
 #### เชื่อมฐานข้อมูลตรง (ไม่ต้องมีโปรแกรม HOSxP)
 
@@ -92,7 +96,7 @@ HOSxP เอง ไม่ใช้ gateway, PasteJSON หรือ marketplace t
 - แบบประเมิน [LR]: agent ส่งเนื้อฟอร์มไปพร้อมข้อมูลอื่น และอ่านย้อนหลัง 7 วันซ้ำทุกชั่วโมงเพื่อเก็บการแก้ไข/ลบ
 - **ไม่มีระบบสำรอง:** ถ้า agent หยุด เซิร์ฟเวอร์ดึงแทนผ่าน tunnel ไม่ได้ เว้นแต่มีคนเปิด NN-LRMS จาก HOSxP อยู่
 - ต้องอัปเดตเซิร์ฟเวอร์ NN-LRMS ก่อนใช้แบบนี้ ไม่อย่างนั้นแบบประเมินจะไม่เข้า
-- กลับไปใช้ gateway: เปลี่ยน `source` เป็น `"gateway"` ใส่ `gatewayToken` แล้ว restart service
+- กลับไปใช้ gateway: เปลี่ยน `source` เป็น `"gateway"` ใส่ `gateway.token` แล้ว restart service
 - agent อ่านเฉพาะส่วนของ `source` ที่เลือก ส่วนที่ไม่ใช้ปล่อยเป็นค่าตัวอย่างไว้ได้ และไม่มีการสลับแบบอัตโนมัติ
 
 **marketplace token** คืออะไร: โทเคนที่ HOSxP ใช้ปลดล็อกการอ่านข้อมูลจริงผ่าน BMS tunnel
@@ -154,7 +158,7 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50
 |---|---|
 | `local gateway ... ตอบ ... — HOSxP/BMS gateway ต้องเปิดอยู่` | HOSxP/BMS gateway บนเครื่องไม่ทำงาน หรือพอร์ตไม่ใช่ 45011 |
 | `ไม่ได้ bms_session_id` | gateway ตอบแต่ไม่มี session — ดู `gateway_state` ใน log (ถ้าไม่ใช่ `running` ให้แก้ gateway) |
-| `ต้องมี "gatewayToken"` | ยังไม่ได้ใส่ gateway token ใน `agent.config.json` |
+| `ต้องมี "gateway.token"` | ยังไม่ได้ใส่ gateway token ใน `agent.config.json` |
 | `PasteJSON` error | เครื่องนี้ต่ออินเทอร์เน็ตออกไม่ได้ หรือ session id หมดอายุ |
 | `browser-push HTTP 401` | API key ผิด/ถูกยกเลิก → ขอคีย์ใหม่ |
 | `permanently_blocked` | โรงพยาบาลถูกปิดใช้งาน หรือถูกลบข้อมูลแล้ว (purge) → ให้แอดมินตรวจ |

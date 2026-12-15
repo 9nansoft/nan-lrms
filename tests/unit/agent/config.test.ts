@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadConfig, scriptDir } from '../../../agent/src/config';
+import { AGENT_CONFIG_TEMPLATE } from '@/config/agent-config-template';
 
 describe('scriptDir', () => {
   it('uses process.execPath when argv[1] is a pkg Windows snapshot path', () => {
@@ -52,7 +53,20 @@ describe('loadConfig', () => {
     rmSync(work, { recursive: true, force: true });
   });
 
-  it('parses valid config and strips trailing slashes', () => {
+  it.each([
+    [
+      'grouped',
+      { gateway: { url: 'http://127.0.0.1:45012/', token: 'gw-secret', marketplaceToken: 'mkt-123' } },
+    ],
+    [
+      'flat, as agents up to 1.0.3 wrote it',
+      {
+        localGateway: 'http://127.0.0.1:45012/',
+        gatewayToken: 'gw-secret',
+        marketplaceToken: 'mkt-123',
+      },
+    ],
+  ])('reads the gateway settings: %s', (_layout, gateway) => {
     const file = join(work, 'agent.config.json');
     writeFileSync(
       file,
@@ -60,9 +74,7 @@ describe('loadConfig', () => {
         serverUrl: 'https://lrms.example.th/',
         apiKey: 'kklrms_abc',
         intervalMinutes: 5,
-        localGateway: 'http://127.0.0.1:45012/',
-        gatewayToken: 'gw-secret',
-        marketplaceToken: 'mkt-123',
+        ...gateway,
       }),
     );
 
@@ -71,13 +83,11 @@ describe('loadConfig', () => {
       apiKey: 'kklrms_abc',
       intervalMinutes: 5,
       source: 'gateway',
-      localGateway: 'http://127.0.0.1:45012',
-      gatewayToken: 'gw-secret',
-      marketplaceToken: 'mkt-123',
+      gateway: { url: 'http://127.0.0.1:45012', token: 'gw-secret', marketplaceToken: 'mkt-123' },
     });
   });
 
-  it('rejects config missing gatewayToken', () => {
+  it('rejects a gateway config without a token', () => {
     const file = join(work, 'agent.config.json');
     writeFileSync(
       file,
@@ -87,7 +97,7 @@ describe('loadConfig', () => {
       }),
     );
 
-    expect(() => loadConfig(file)).toThrow(/gatewayToken/);
+    expect(() => loadConfig(file)).toThrow(/gateway\.token/);
   });
 
   describe('source: database', () => {
@@ -175,11 +185,13 @@ describe('the shipped config templates', () => {
         return loadConfig(path);
       };
       const database = { ...sample.database, password: 'pw' };
+      // The admin page hands out the same file.
+      expect(sample).toEqual(AGENT_CONFIG_TEMPLATE);
 
       // The unused half may stay a sample; the used half may not.
-      expect(load({ gatewayToken: 'g' }).source).toBe('gateway');
+      expect(load({ gateway: { ...sample.gateway, token: 'g' } }).source).toBe('gateway');
       expect(load({ source: 'database', database }).source).toBe('database');
-      expect(() => load({})).toThrow(/gatewayToken.*ค่าตัวอย่าง/);
+      expect(() => load({})).toThrow(/gateway\.token.*ค่าตัวอย่าง/);
       expect(() => load({ source: 'database' })).toThrow(/password.*ค่าตัวอย่าง/);
     },
   );
