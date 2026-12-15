@@ -16,7 +16,8 @@
 // Logging is PHI-free on purpose: counts and status only.
 import './install-fetch';
 import { runBrowserPoll } from '@/lib/browser-poll';
-import { loadConfig, type DatabaseConfig, type GatewayConfig } from './config';
+import { configPath, loadConfig, type DatabaseConfig, type GatewayConfig } from './config';
+import { protectConfigFile } from './secret';
 import { acquireSession } from './session';
 import { AGENT_VERSION } from './version';
 import { nextWait, isAuthRefusal } from './backoff';
@@ -25,7 +26,17 @@ import { openDbSession } from './db/session';
 import { checkDatabase } from './db/check';
 import type { AgentMode } from '@/services/sync/agent-heartbeat';
 
-const config = loadConfig();
+const config = loadConfigOrExit();
+
+/** A config mistake is for the hospital's IT to read: no stack trace. */
+function loadConfigOrExit(): ReturnType<typeof loadConfig> {
+  try {
+    return loadConfig();
+  } catch (error) {
+    logError('config_invalid', error);
+    process.exit(1);
+  }
+}
 
 function log(message: string, extra: Record<string, unknown> = {}): void {
   const line = JSON.stringify({
@@ -200,7 +211,19 @@ async function cycle(): Promise<{ blocked: boolean }> {
   }
 }
 
+const PROTECT_MESSAGE = {
+  protected: 'OK — เข้ารหัส database.password แล้ว (ถอดได้เฉพาะบนเครื่องนี้)',
+  already: 'OK — database.password เข้ารหัสอยู่แล้ว',
+  'not-needed': 'OK — ไม่ได้ใช้โหมด database จึงไม่มีรหัสผ่านฐานข้อมูลให้เข้ารหัส',
+};
+
 async function main(): Promise<void> {
+  // install-service.cmd: encrypt the database password and leave.
+  if (process.argv.includes('--protect-config')) {
+    console.log(`    ${PROTECT_MESSAGE[protectConfigFile(configPath())]}`);
+    return;
+  }
+
   // check.cmd and diagnose.cmd: test the database and leave.
   if (process.argv.includes('--check-db')) {
     if (config.source !== 'database') {

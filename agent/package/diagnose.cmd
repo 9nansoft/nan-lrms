@@ -51,7 +51,7 @@ if exist agent.config.json (
     "Write-Output ('  serverUrl        = ' + $c.serverUrl);" ^
     "Write-Output ('  intervalMinutes = ' + $c.intervalMinutes);" ^
     "Write-Output ('  source           = ' + $(if ($c.source) { $c.source } else { 'gateway' }));" ^
-    "if ($c.source -eq 'database') { Write-Output ('  database         = ' + $c.database.type + ' ' + $c.database.host + ':' + $c.database.port + '/' + $c.database.database + ' user=' + $c.database.user) };" ^
+    "if ($c.source -eq 'database') { Write-Output ('  database         = ' + $c.database.type + ' ' + $c.database.host + ':' + $c.database.port + '/' + $c.database.database + ' user=' + $c.database.user + ' password=' + $(if ($c.database.password -like 'dpapi:*') { 'เข้ารหัสแล้ว' } elseif ($c.database.password) { 'ยังไม่ได้เข้ารหัส' } else { '(ว่าง!)' })) };" ^
     "Write-Output ('  localGateway     = ' + $c.localGateway);" ^
     "Write-Output ('  apiKey           = ' + $(if ($c.apiKey) { $c.apiKey.Substring(0, [Math]::Min(12, $c.apiKey.Length)) + '…' } else { '(ว่าง!)' }));" ^
     "Write-Output ('  gatewayToken     = ' + $(if ($c.gatewayToken) { 'มีค่า' } elseif ($c.source -eq 'database') { 'ไม่ใช้' } else { '(ว่าง!)' }));" ^

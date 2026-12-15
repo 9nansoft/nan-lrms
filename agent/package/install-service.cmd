@@ -54,6 +54,9 @@ if not exist logs mkdir logs
 icacls "%CD%" /grant "*S-1-5-19":(OI)(CI)RX /Q >nul 2>&1
 icacls "%CD%\logs" /grant "*S-1-5-19":(OI)(CI)M /T /Q >nul 2>&1
 
+nn-lrms-agent.exe --protect-config
+if errorlevel 1 echo [!] คำเตือน: เข้ารหัสรหัสผ่านฐานข้อมูลไม่สำเร็จ — ดูสาเหตุข้างบน แก้แล้วรัน install-service.cmd อีกครั้ง
+
 REM agent.config.json มี API key และรหัสผ่านฐานข้อมูล: ให้อ่านได้เฉพาะ
 REM Administrators (S-1-5-32-544), SYSTEM (S-1-5-18) และ LocalService (S-1-5-19)
 icacls agent.config.json /setowner "*S-1-5-32-544" /Q >nul 2>&1

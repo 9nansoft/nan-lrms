@@ -88,7 +88,7 @@
       <tr><th>คีย์</th><th>ค่า</th><th>หมายเหตุ</th></tr>
       <tr><td><code>type</code></td><td><code>mysql</code> หรือ <code>postgresql</code></td><td>MariaDB ใช้ <code>mysql</code></td></tr>
       <tr><td><code>host</code> / <code>port</code></td><td>เช่น <code>192.168.1.10</code> / <code>3306</code></td><td>ถ้ามีฐานข้อมูลสำรอง (replica) ให้ใช้ตัวสำรอง PostgreSQL ปกติใช้พอร์ต 5432</td></tr>
-      <tr><td><code>user</code> / <code>password</code> / <code>database</code></td><td>บัญชีจากข้อ 1 และชื่อฐานข้อมูล HOSxP</td><td></td></tr>
+      <tr><td><code>user</code> / <code>password</code> / <code>database</code></td><td>บัญชีจากข้อ 1 และชื่อฐานข้อมูล HOSxP</td><td>ใส่รหัสผ่านเป็นข้อความปกติ ตัวติดตั้งจะเข้ารหัสให้เป็น <code>dpapi:...</code></td></tr>
       <tr><td><code>ssl</code></td><td><code>false</code>, <code>true</code> หรือ <code>"skip-verify"</code></td><td>MySQL 8 ที่ใช้ใบรับรองของตัวเองให้ใช้ <code>"skip-verify"</code> (เข้ารหัส แต่ไม่ตรวจว่าเป็นเครื่องตัวจริง ใช้ในเครือข่ายภายในเท่านั้น)</td></tr>
       <tr><td><code>maxConnections</code></td><td><code>2</code></td><td>จำนวนการเชื่อมต่อพร้อมกัน สูงสุด 5 และปิดทั้งหมดเมื่อจบรอบ</td></tr>
       <tr><td><code>queryTimeoutSeconds</code></td><td><code>60</code></td><td>คำสั่งที่นานกว่านี้จะถูกยกเลิก</td></tr>
@@ -113,6 +113,8 @@
     <p>คลิกขวา <code>install-service.cmd</code> → Run as administrator จะสั่ง install + start แล้วรอตรวจสถานะ <code>RUNNING</code> ให้</p>
     <p>ตัวติดตั้งจะปิดสิทธิ์อ่าน <code>agent.config.json</code> เหลือเฉพาะ Administrators, SYSTEM และบัญชีของ service
       ถ้าจะแก้ไฟล์นี้ภายหลัง ให้เปิด Notepad แบบ Run as administrator แล้ว restart service</p>
+    <p>แบบฐานข้อมูลตรง ตัวติดตั้งจะเข้ารหัสรหัสผ่านฐานข้อมูลด้วย ถอดได้เฉพาะบนเครื่องนั้น
+      ถ้าจะเปลี่ยนรหัสผ่าน ให้ใส่ค่าใหม่เป็นข้อความปกติทับ แล้วรัน <code>install-service.cmd</code> อีกครั้ง</p>
     <p>service จะเริ่มอัตโนมัติเมื่อเปิดเครื่อง และ restart เอง 2 ครั้งถ้าตัว agent ล้ม (30 วินาที และ 60 วินาที)
       แล้วหยุดให้ IT ตรวจจาก log</p>
     <pre><code>NN-LRMS-agent-service.exe status
@@ -132,6 +134,7 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50</code></pre>
       <tr><th>อาการ</th><th>ทำอะไร</th></tr>
       <tr><td>check.cmd: "ยังไม่มี agent.config.json"</td><td>คัดลอก agent.example.json (หรือ agent.example.database.json) → agent.config.json แล้วกรอก</td></tr>
       <tr><td>เปิดหรือบันทึก agent.config.json ไม่ได้ (Access denied)</td><td>ไฟล์ถูกปิดสิทธิ์ตอนติดตั้ง → เปิด Notepad แบบ Run as administrator</td></tr>
+      <tr><td>"ถอดรหัส database.password ไม่ได้"</td><td>ไฟล์ถูกคัดลอกมาจากเครื่องอื่น → ใส่รหัสผ่านใหม่เป็นข้อความปกติ แล้วรัน install-service.cmd</td></tr>
       <tr><td>check.cmd ข้อ 3 FAIL — "อ่านตาราง ... ไม่ได้"</td><td>บัญชียังไม่มีสิทธิ์อ่านตารางนั้น → เพิ่มสิทธิ์ตามไฟล์ create-user-*.sql</td></tr>
       <tr><td>check.cmd ข้อ 3 FAIL — ต่อฐานข้อมูลไม่ได้</td><td>ทำตามข้อความที่แสดง (host/port, firewall, รหัสผ่าน หรือค่า ssl)</td></tr>
       <tr><td>ฐานข้อมูลทำงานหนักขึ้น</td><td>ดู <code>dbMs</code> และ <code>dbSlowestMs</code> (มิลลิวินาที) ใน log แล้วเพิ่ม <code>intervalMinutes</code> หรือลด <code>maxConnections</code> เป็น 1</td></tr>

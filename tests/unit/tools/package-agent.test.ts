@@ -133,6 +133,10 @@ describe('assembleAgentPackage', () => {
       ['S-1-5-18', 'F'],
       ['S-1-5-19', 'R'],
     ]);
+    // The password is encrypted while the file can still be written.
+    const protect = lines.indexOf('nn-lrms-agent.exe --protect-config');
+    expect(protect).toBeGreaterThan(-1);
+    expect(protect).toBeLessThan(lock);
     // A failed lock must be said out loud, and it must precede the start.
     expect(lines[lock + 1]).toBe('if errorlevel 1 (');
     expect(lock).toBeLessThan(lines.findIndex((line) => / start <nul/.test(line)));

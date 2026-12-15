@@ -5,6 +5,7 @@
 // account that runs the agent.
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { unprotectSecret } from './secret';
 
 interface CommonConfig {
   /** NN-LRMS server origin, e.g. https://kk-lrms.bmscloud.in.th */
@@ -43,6 +44,7 @@ export interface DatabaseConfig {
   port: number;
   /** A read-only account — see create-user-*.sql in the package. */
   user: string;
+  /** Decrypted here; in the file it is "dpapi:…" after --protect-config. */
   password: string;
   database: string;
   /**
@@ -118,7 +120,7 @@ function positiveInt(value: unknown, fallback: number): number {
   return typeof value === 'number' && value >= 1 ? Math.floor(value) : fallback;
 }
 
-function readDatabaseConfig(raw: unknown): DatabaseConfig {
+function readDatabaseConfig(raw: unknown, unprotect: (value: string) => string): DatabaseConfig {
   if (!raw || typeof raw !== 'object') {
     fail('source เป็น "database" ต้องมี "database" (type/host/user/password/database)');
   }
@@ -135,6 +137,10 @@ function readDatabaseConfig(raw: unknown): DatabaseConfig {
     // A password may legitimately start or end with a space.
     return key === 'password' ? value : value.trim();
   };
+  const password = required('password');
+  if (password.startsWith('ใส่รหัสผ่าน')) {
+    fail('"database.password" ยังเป็นค่าตัวอย่าง — ใส่รหัสผ่านของบัญชีอ่านอย่างเดียว');
+  }
   const ssl = obj.ssl ?? false;
   if (typeof ssl !== 'boolean' && ssl !== 'skip-verify') {
     fail('"database.ssl" ต้องเป็น false, true หรือ "skip-verify"');
@@ -144,7 +150,7 @@ function readDatabaseConfig(raw: unknown): DatabaseConfig {
     host: required('host'),
     port: positiveInt(obj.port, DEFAULT_PORT[type]),
     user: required('user'),
-    password: required('password'),
+    password: unprotect(password),
     database: required('database'),
     ssl,
     maxConnections: Math.min(
@@ -155,7 +161,10 @@ function readDatabaseConfig(raw: unknown): DatabaseConfig {
   };
 }
 
-export function loadConfig(path: string = configPath()): AgentConfig {
+export function loadConfig(
+  path: string = configPath(),
+  unprotect: (value: string) => string = unprotectSecret,
+): AgentConfig {
   if (!existsSync(path)) {
     fail(
       `ไม่พบไฟล์ตั้งค่า ${path} — คัดลอก agent/config.example.json ไปเป็น agent.config.json แล้วแก้ค่า`,
@@ -186,7 +195,7 @@ export function loadConfig(path: string = configPath()): AgentConfig {
     fail('"source" ต้องเป็น "gateway" หรือ "database"');
   }
   if (source === 'database') {
-    return { ...common, source, database: readDatabaseConfig(obj.database) };
+    return { ...common, source, database: readDatabaseConfig(obj.database, unprotect) };
   }
 
   const localGateway =

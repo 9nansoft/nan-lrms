@@ -21,7 +21,7 @@ powershell -NoProfile -Command ^
   "try { $c=$raw | ConvertFrom-Json } catch { Write-Host ('    FAIL — agent.config.json ไม่ใช่ JSON ที่ถูกต้อง: ' + $_.Exception.Message); exit 1 };" ^
   "if (-not $c.serverUrl) { Write-Host '    FAIL — ไม่มี serverUrl ใน agent.config.json'; exit 1 };" ^
   "if (-not $c.apiKey -or $c.apiKey -match 'xxxx') { Write-Host '    FAIL — apiKey ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
-  "if ($c.source -eq 'database') { Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' database=' + $c.database.host); exit 0 };" ^
+  "if ($c.source -eq 'database') { Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' database=' + $c.database.host); if ($c.database.password -notlike 'dpapi:*') { Write-Host '    --   รหัสผ่านฐานข้อมูลยังไม่ได้เข้ารหัส — install-service.cmd จะเข้ารหัสให้' }; exit 0 };" ^
   "if (-not $c.gatewayToken -or $c.gatewayToken -match 'ใส่ gateway token') { Write-Host '    FAIL — gatewayToken ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
   "Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' localGateway=' + $(if ($c.localGateway) { $c.localGateway } else { 'http://127.0.0.1:45011' }))"
 if errorlevel 1 exit /b 1

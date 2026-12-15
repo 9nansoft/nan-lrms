@@ -85,6 +85,8 @@ HOSxP เอง ไม่ใช้ gateway, PasteJSON หรือ marketplace t
 1. สร้างบัญชีอ่านอย่างเดียวด้วย `create-user-mysql.sql` หรือ `create-user-postgresql.sql`
 2. กรอก `database` ใน `agent.config.json` (ความหมายของแต่ละค่าอยู่ใน `INSTALL-GUIDE.html`)
 3. ตรวจด้วย `check.cmd` หรือ `nn-lrms-agent.exe --check-db`
+4. `install-service.cmd` เข้ารหัส `database.password` ให้ (หรือสั่งเองด้วย `nn-lrms-agent.exe --protect-config`)
+   ค่าในไฟล์จะเป็น `dpapi:...` เปลี่ยนรหัสผ่านโดยใส่ค่าใหม่เป็นข้อความปกติทับ แล้วสั่ง `--protect-config` และ restart service
 
 - ถ้ามีฐานข้อมูลสำรอง (replica) ให้เชื่อมตัวสำรอง
 - log `cycle_done` มี `dbQueries`, `dbMs` (เวลารวมในฐานข้อมูล) และ `dbSlowestMs` ไว้ดูโหลด
@@ -162,6 +164,8 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50
 - ไฟล์ `agent.config.json` มี API key และ gateway token หรือรหัสผ่านฐานข้อมูล = ให้ถือเป็นรหัสผ่านของเครื่องนั้น
   - Windows: `install-service.cmd` ปิดสิทธิ์ให้ อ่านได้เฉพาะ Administrators, SYSTEM และ LocalService
     จะแก้ไฟล์ต้องเปิด Notepad แบบ Run as administrator **ก่อนติดตั้ง ไฟล์ยังเปิดอ่านได้ตามสิทธิ์ของโฟลเดอร์**
-  - Linux: ตั้งเอง — เจ้าของเป็นบัญชีที่รัน agent และ `chmod 600`
+  - Linux: ตั้งเอง — เจ้าของเป็นบัญชีที่รัน agent และ `chmod 600` (ไม่มีการเข้ารหัสรหัสผ่าน)
+  - การเข้ารหัสใช้ DPAPI แบบผูกกับเครื่อง: ไฟล์ที่ถูกคัดลอกไปเครื่องอื่นถอดไม่ได้ แต่โปรแกรมบนเครื่องเดียวกัน
+    ที่อ่านไฟล์ได้จะถอดได้ จึงต้องปิดสิทธิ์ไฟล์ควบคู่ ครอบคลุมเฉพาะ `database.password` ไม่รวม API key และ token
 - agent พิมพ์เฉพาะจำนวนและสถานะ ออก log **ไม่พิมพ์ชื่อผู้ป่วย/CID**
 - ปิดคีย์ได้จากหน้า admin (ยกเลิก `webhook_api_keys` ของโรงพยาบาลนั้น)
