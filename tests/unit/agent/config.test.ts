@@ -1,7 +1,7 @@
 // Agent config path & parsing — ensures packaged binaries (pkg / bun) look
 // beside process.execPath instead of inside their virtual snapshot filesystem.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadConfig, scriptDir } from '../../../agent/src/config';
@@ -155,4 +155,32 @@ describe('loadConfig', () => {
       expect(() => loadConfig(write({ ...base, source: 'db' }))).toThrow(/"source"/);
     });
   });
+});
+
+describe('the shipped config templates', () => {
+  let dir: string;
+  let path: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'nn-lrms-template-'));
+    path = join(dir, 'agent.config.json');
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it.each(['agent/package/agent.example.json', 'agent/config.example.json'])(
+    '%s shows both sources, and only "source" has to change to switch',
+    (template) => {
+      const sample = JSON.parse(readFileSync(resolve(__dirname, '../../..', template), 'utf8'));
+      const load = (changes: Record<string, unknown>) => {
+        writeFileSync(path, JSON.stringify({ ...sample, ...changes }));
+        return loadConfig(path);
+      };
+      const database = { ...sample.database, password: 'pw' };
+
+      // The unused half may stay a sample; the used half may not.
+      expect(load({ gatewayToken: 'g' }).source).toBe('gateway');
+      expect(load({ source: 'database', database }).source).toBe('database');
+      expect(() => load({})).toThrow(/gatewayToken.*ค่าตัวอย่าง/);
+      expect(() => load({ source: 'database' })).toThrow(/password.*ค่าตัวอย่าง/);
+    },
+  );
 });

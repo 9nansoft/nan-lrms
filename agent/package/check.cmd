@@ -10,8 +10,7 @@ cd /d "%~dp0"
 echo == 1/5 ไฟล์ตั้งค่า ==
 if not exist agent.config.json (
   echo    FAIL — ยังไม่มี agent.config.json
-  echo    อ่าน HOSxP ผ่าน BMS gateway: คัดลอกจาก agent.example.json
-  echo    เชื่อมฐานข้อมูลตรง: คัดลอกจาก agent.example.database.json
+  echo    คัดลอกจาก agent.example.json แล้วเลือก source เป็น gateway หรือ database
   echo    แล้วรัน check.cmd อีกครั้ง
   exit /b 1
 )

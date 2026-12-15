@@ -56,17 +56,26 @@ describe('protected password', () => {
     expect(config.source === 'database' && config.database.password).toBe(PASSWORD);
   });
 
-  it('leaves an encrypted password and a gateway config alone', () => {
+  it('leaves an encrypted password alone', () => {
     write(PASSWORD);
     protectConfigFile(path, fakeDpapi);
     const once = readFileSync(path, 'utf8');
     expect(protectConfigFile(path, fakeDpapi)).toBe('already');
     expect(readFileSync(path, 'utf8')).toBe(once);
+  });
 
+  it('encrypts a real password kept for later, but not the sample beside a gateway', () => {
     write(PASSWORD, { source: 'gateway', gatewayToken: 'g' });
-    const gateway = readFileSync(path, 'utf8');
+    expect(protectConfigFile(path, fakeDpapi)).toBe('protected');
+    expect(isProtected(stored().database.password)).toBe(true);
+
+    write('ใส่รหัสผ่านของบัญชีอ่านอย่างเดียว', { source: 'gateway', gatewayToken: 'g' });
+    const sample = readFileSync(path, 'utf8');
     expect(protectConfigFile(path, fakeDpapi)).toBe('not-needed');
-    expect(readFileSync(path, 'utf8')).toBe(gateway);
+    expect(readFileSync(path, 'utf8')).toBe(sample);
+
+    writeFileSync(path, JSON.stringify({ serverUrl: 's', apiKey: 'k', gatewayToken: 'g' }));
+    expect(protectConfigFile(path, fakeDpapi)).toBe('not-needed');
   });
 
   it('keeps the file when the encrypted value does not decrypt to the password', () => {

@@ -5,7 +5,7 @@
 // account that runs the agent.
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { unprotectSecret } from './secret';
+import { isSamplePassword, unprotectSecret } from './secret';
 
 interface CommonConfig {
   /** NN-LRMS server origin, e.g. https://kk-lrms.bmscloud.in.th */
@@ -138,7 +138,7 @@ function readDatabaseConfig(raw: unknown, unprotect: (value: string) => string):
     return key === 'password' ? value : value.trim();
   };
   const password = required('password');
-  if (password.startsWith('ใส่รหัสผ่าน')) {
+  if (isSamplePassword(password)) {
     fail('"database.password" ยังเป็นค่าตัวอย่าง — ใส่รหัสผ่านของบัญชีอ่านอย่างเดียว');
   }
   const ssl = obj.ssl ?? false;
@@ -208,6 +208,9 @@ export function loadConfig(
     fail(
       'ต้องมี "gatewayToken" (โทเคนของ BMS gateway บนเครื่องนี้ — ใช้เรียก /api/GetBMSSessionID)',
     );
+  }
+  if (gatewayToken.startsWith('ใส่ gateway token')) {
+    fail('"gatewayToken" ยังเป็นค่าตัวอย่าง — ใส่โทเคนของ BMS gateway บนเครื่องนี้');
   }
   const marketplaceToken =
     typeof obj.marketplaceToken === 'string' && obj.marketplaceToken.trim().length > 0

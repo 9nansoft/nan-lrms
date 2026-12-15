@@ -25,7 +25,6 @@ export const PACKAGE_FILES = [
   'NN-LRMS-agent-service.exe',
   'NN-LRMS-agent-service.xml',
   'agent.example.json',
-  'agent.example.database.json',
   'create-user-mysql.sql',
   'create-user-postgresql.sql',
   'check.cmd',
@@ -41,7 +40,6 @@ export const PACKAGE_FILES = [
 export const TEMPLATE_FILES = [
   'NN-LRMS-agent-service.xml',
   'agent.example.json',
-  'agent.example.database.json',
   'create-user-mysql.sql',
   'create-user-postgresql.sql',
   'check.cmd',

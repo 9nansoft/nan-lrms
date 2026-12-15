@@ -53,6 +53,11 @@ export function isProtected(value: string): boolean {
   return value.startsWith(PREFIX);
 }
 
+/** Still the text the template ships with, not a password. */
+export function isSamplePassword(value: string): boolean {
+  return value.startsWith('ใส่รหัสผ่าน');
+}
+
 export function protectSecret(plain: string, dpapi: Dpapi = windowsDpapi): string {
   return PREFIX + dpapi('Protect', Buffer.from(plain, 'utf8').toString('base64'));
 }
@@ -71,19 +76,19 @@ export function unprotectSecret(value: string, dpapi: Dpapi = windowsDpapi): str
 }
 
 /**
- * Encrypt the database password inside the config file. Written in place,
- * not through a rename, so the permissions the installer set stay.
+ * Encrypt the database password inside the config file, whichever source is
+ * in use: the file may hold both. Written in place, not through a rename, so
+ * the permissions the installer set stay.
  */
 export function protectConfigFile(
   path: string,
   dpapi: Dpapi = windowsDpapi,
 ): 'protected' | 'already' | 'not-needed' {
   const config = JSON.parse(readFileSync(path, 'utf8')) as {
-    source?: unknown;
     database?: { password?: unknown };
   };
   const password = config.database?.password;
-  if (config.source !== 'database' || !config.database || typeof password !== 'string') {
+  if (!config.database || typeof password !== 'string' || isSamplePassword(password)) {
     return 'not-needed';
   }
   if (isProtected(password)) return 'already';

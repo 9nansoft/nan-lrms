@@ -54,8 +54,7 @@ curl -X POST "https://kk-lrms.bmscloud.in.th/api/admin/hospitals/<hcode>/agent-k
 nn-lrms-agent.exe            ตัว agent (ไฟล์เดี่ยว ไม่ต้องติดตั้งอะไรเพิ่ม)
 NN-LRMS-agent-service.exe    WinSW (ตัวห่อให้เป็น service)
 NN-LRMS-agent-service.xml    นิยาม service
-agent.example.json           แม่แบบไฟล์ตั้งค่า (ผ่าน BMS gateway)
-agent.example.database.json  แม่แบบไฟล์ตั้งค่า (ฐานข้อมูลตรง)
+agent.example.json           แม่แบบไฟล์ตั้งค่า (มีครบทั้งสองแบบ เลือกที่ source)
 create-user-*.sql            สร้างบัญชีอ่านอย่างเดียวสำหรับแบบฐานข้อมูลตรง
 check.cmd                    ตรวจว่าเครื่องพร้อม
 install-service.cmd           ติดตั้ง service
@@ -78,7 +77,7 @@ copy agent.example.json agent.config.json
 
 #### เชื่อมฐานข้อมูลตรง (ไม่ต้องมีโปรแกรม HOSxP)
 
-ใช้ `agent.example.database.json` เป็นแม่แบบแทน (`"source": "database"`) แล้ว agent จะอ่านฐานข้อมูล
+เปลี่ยน `source` ใน `agent.config.json` เป็น `"database"` แล้ว agent จะอ่านฐานข้อมูล
 HOSxP เอง ไม่ใช้ gateway, PasteJSON หรือ marketplace token ติดตั้งบนเครื่องใดก็ได้ที่ต่อถึงฐานข้อมูล
 และออกอินเทอร์เน็ตไปเซิร์ฟเวอร์ NN-LRMS ได้
 
@@ -94,6 +93,7 @@ HOSxP เอง ไม่ใช้ gateway, PasteJSON หรือ marketplace t
 - **ไม่มีระบบสำรอง:** ถ้า agent หยุด เซิร์ฟเวอร์ดึงแทนผ่าน tunnel ไม่ได้ เว้นแต่มีคนเปิด NN-LRMS จาก HOSxP อยู่
 - ต้องอัปเดตเซิร์ฟเวอร์ NN-LRMS ก่อนใช้แบบนี้ ไม่อย่างนั้นแบบประเมินจะไม่เข้า
 - กลับไปใช้ gateway: เปลี่ยน `source` เป็น `"gateway"` ใส่ `gatewayToken` แล้ว restart service
+- agent อ่านเฉพาะส่วนของ `source` ที่เลือก ส่วนที่ไม่ใช้ปล่อยเป็นค่าตัวอย่างไว้ได้ และไม่มีการสลับแบบอัตโนมัติ
 
 **marketplace token** คืออะไร: โทเคนที่ HOSxP ใช้ปลดล็อกการอ่านข้อมูลจริงผ่าน BMS tunnel
 (ไม่มี token → เลขบัตร/HN ถูกสุ่ม → ข้อมูลที่เซิร์ฟเวอร์ดึงมาผูกกับคนไข้ไม่ได้)

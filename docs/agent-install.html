@@ -53,8 +53,7 @@
       <div><b>nn-lrms-agent.exe</b>ตัว agent (ไฟล์เดียวจบ ไม่ต้องติดตั้งอะไร)</div>
       <div><b>NN-LRMS-agent-service.exe</b>WinSW (ตัวห่อให้เป็น service)</div>
       <div><b>NN-LRMS-agent-service.xml</b>นิยาม service</div>
-      <div><b>agent.example.json</b>แม่แบบไฟล์ตั้งค่า (ผ่าน BMS gateway)</div>
-      <div><b>agent.example.database.json</b>แม่แบบไฟล์ตั้งค่า (ฐานข้อมูลตรง)</div>
+      <div><b>agent.example.json</b>แม่แบบไฟล์ตั้งค่า (มีครบทั้งสองแบบ)</div>
       <div><b>create-user-mysql.sql</b>สร้างบัญชีอ่านอย่างเดียว MySQL/MariaDB</div>
       <div><b>create-user-postgresql.sql</b>สร้างบัญชีอ่านอย่างเดียว PostgreSQL</div>
       <div><b>check.cmd</b>ตรวจว่าเครื่องพร้อม</div>
@@ -70,8 +69,10 @@
 
   <h2>2. ใส่ค่าตั้ง</h2>
   <div class="card">
+    <p>คัดลอก <code>agent.example.json</code> เป็น <code>agent.config.json</code> ในไฟล์มีค่าของทั้งสองแบบ
+      agent ใช้เฉพาะแบบที่ระบุใน <code>source</code> ส่วนที่ไม่ใช้ปล่อยเป็นค่าตัวอย่างไว้ได้</p>
     <h3>แบบ ก. ผ่าน BMS gateway</h3>
-    <p>คัดลอก <code>agent.example.json</code> เป็น <code>agent.config.json</code> แล้วแก้ 3 ค่านี้</p>
+    <p>ให้ <code>source</code> เป็น <code>"gateway"</code> แล้วแก้ 3 ค่านี้</p>
     <table>
       <tr><th>คีย์</th><th>ค่า</th><th>หมายเหตุ</th></tr>
       <tr><td><code>serverUrl</code></td><td>เช่น <code>https://kk-lrms.bmscloud.in.th</code></td><td>เซิร์ฟเวอร์ NN-LRMS</td></tr>
@@ -82,7 +83,7 @@
     <h3>แบบ ข. เชื่อมฐานข้อมูลตรง</h3>
     <p>1) ให้ผู้ดูแลฐานข้อมูลแก้ค่าใน <code>create-user-mysql.sql</code> หรือ <code>create-user-postgresql.sql</code> แล้วรัน
       เพื่อสร้างบัญชีที่อ่านได้เฉพาะตารางที่ agent ใช้ <b>ห้ามใช้บัญชีที่ HOSxP ใช้งานอยู่</b></p>
-    <p>2) คัดลอก <code>agent.example.database.json</code> เป็น <code>agent.config.json</code> ใส่ <code>serverUrl</code>,
+    <p>2) เปลี่ยน <code>source</code> เป็น <code>"database"</code> แล้วใส่ <code>serverUrl</code>,
       <code>apiKey</code> และค่าใน <code>database</code></p>
     <table>
       <tr><th>คีย์</th><th>ค่า</th><th>หมายเหตุ</th></tr>
@@ -132,7 +133,7 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50</code></pre>
   <div class="card">
     <table>
       <tr><th>อาการ</th><th>ทำอะไร</th></tr>
-      <tr><td>check.cmd: "ยังไม่มี agent.config.json"</td><td>คัดลอก agent.example.json (หรือ agent.example.database.json) → agent.config.json แล้วกรอก</td></tr>
+      <tr><td>check.cmd: "ยังไม่มี agent.config.json"</td><td>คัดลอก agent.example.json → agent.config.json แล้วกรอก</td></tr>
       <tr><td>เปิดหรือบันทึก agent.config.json ไม่ได้ (Access denied)</td><td>ไฟล์ถูกปิดสิทธิ์ตอนติดตั้ง → เปิด Notepad แบบ Run as administrator</td></tr>
       <tr><td>"ถอดรหัส database.password ไม่ได้"</td><td>ไฟล์ถูกคัดลอกมาจากเครื่องอื่น → ใส่รหัสผ่านใหม่เป็นข้อความปกติ แล้วรัน install-service.cmd</td></tr>
       <tr><td>check.cmd ข้อ 3 FAIL — "อ่านตาราง ... ไม่ได้"</td><td>บัญชียังไม่มีสิทธิ์อ่านตารางนั้น → เพิ่มสิทธิ์ตามไฟล์ create-user-*.sql</td></tr>

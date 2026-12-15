@@ -43,7 +43,7 @@ npm run agent:package
 | `nn-lrms-agent.exe` | cross-compile ด้วย esbuild + pkg (Node runtime ฝังอยู่ในไฟล์ — 37 MB) |
 | `NN-LRMS-agent-service.exe` | WinSW ที่วางไว้ (เปลี่ยนชื่อ) |
 | `NN-LRMS-agent-service.xml` | `agent/package/NN-LRMS-agent-service.xml` |
-| `agent.example.json` / `agent.example.database.json` / `create-user-*.sql` | `agent/package/` |
+| `agent.example.json` / `create-user-*.sql` | `agent/package/` |
 | `check.cmd` / `install-service.cmd` / `uninstall-service.cmd` | `agent/package/` |
 | `INSTALL-GUIDE.html` | `docs/agent-install.html` |
 | `VERSION.txt` / `SHA256SUMS.txt` | เขียนตอนแพ็ก |

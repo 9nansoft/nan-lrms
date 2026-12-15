@@ -214,7 +214,7 @@ async function cycle(): Promise<{ blocked: boolean }> {
 const PROTECT_MESSAGE = {
   protected: 'OK — เข้ารหัส database.password แล้ว (ถอดได้เฉพาะบนเครื่องนี้)',
   already: 'OK — database.password เข้ารหัสอยู่แล้ว',
-  'not-needed': 'OK — ไม่ได้ใช้โหมด database จึงไม่มีรหัสผ่านฐานข้อมูลให้เข้ารหัส',
+  'not-needed': 'OK — ไม่มีรหัสผ่านฐานข้อมูลให้เข้ารหัส',
 };
 
 async function main(): Promise<void> {
