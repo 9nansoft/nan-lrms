@@ -49,10 +49,22 @@ if not errorlevel 1 (
 echo == 1/5 ปลดบล็อกไฟล์ที่โหลดมาจากอินเทอร์เน็ต ^(Zone.Identifier^) ==
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -File | Unblock-File" >nul 2>&1
 
-echo == 2/5 ตั้งสิทธิ์โฟลเดอร์และ logs ให้บัญชี LocalService ==
+echo == 2/5 ตั้งสิทธิ์โฟลเดอร์ logs และไฟล์ตั้งค่า ==
 if not exist logs mkdir logs
 icacls "%CD%" /grant "*S-1-5-19":(OI)(CI)RX /Q >nul 2>&1
 icacls "%CD%\logs" /grant "*S-1-5-19":(OI)(CI)M /T /Q >nul 2>&1
+
+REM agent.config.json มี API key และรหัสผ่านฐานข้อมูล: ให้อ่านได้เฉพาะ
+REM Administrators (S-1-5-32-544), SYSTEM (S-1-5-18) และ LocalService (S-1-5-19)
+icacls agent.config.json /setowner "*S-1-5-32-544" /Q >nul 2>&1
+icacls agent.config.json /reset /Q >nul 2>&1
+icacls agent.config.json /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*S-1-5-19:R" /Q >nul 2>&1
+if errorlevel 1 (
+  echo [!] คำเตือน: ปิดสิทธิ์อ่าน agent.config.json ไม่สำเร็จ — ผู้ใช้อื่นในเครื่องอาจอ่านรหัสผ่านได้
+  echo     ตรวจว่าโฟลเดอร์อยู่บนไดรฟ์ NTFS แล้วรัน install-service.cmd อีกครั้ง
+) else (
+  echo     ปิดสิทธิ์อ่าน agent.config.json แล้ว — จะแก้ไฟล์นี้ต้องเปิด Notepad แบบ Run as administrator
+)
 
 sc query NN-LRMS-agent >nul 2>&1
 if not errorlevel 1 (

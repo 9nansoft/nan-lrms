@@ -134,7 +134,8 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50
 - service จะ restart เอง 2 ครั้งถ้าตัว agent ล้ม (30 วิ และ 60 วิ) แล้วหยุด ให้ IT รพ. ดู log
 - log อยู่ที่ `logs\NN-LRMS-agent-service.out.log` (หมุนวง ดูได้ 8 ไฟล์)
 - บัญชีที่ service ใช้คือ `NT AUTHORITY\LocalService` → ต้องให้สิทธิ์**อ่าน** `agent.config.json` และเข้าถึง `127.0.0.1:45011` ได้
-  (ถ้าเครื่องเปิด HOSxP ด้วยสิทธิ์ผู้ใช้เฉพาะ ให้แก้ `<serviceaccount>` ใน XML เป็นบัญชีที่ใช้จริง)
+  (ถ้าเครื่องเปิด HOSxP ด้วยสิทธิ์ผู้ใช้เฉพาะ ให้แก้ `<serviceaccount>` ใน XML เป็นบัญชีที่ใช้จริง
+  และให้สิทธิ์อ่านไฟล์ตั้งค่าแก่บัญชีนั้นหลังติดตั้งทุกครั้ง: `icacls agent.config.json /grant "ชื่อบัญชี:R"` แล้ว restart service)
 
 
 **Linux (systemd)** — ดู `install/nn-lrms-agent.service` (ใช้ `agent.mjs` + Node 20)
@@ -158,7 +159,9 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50
 
 ## ความปลอดภัย
 
-- ไฟล์ `agent.config.json` มี API key + gateway token = ให้ถือเป็นรหัสผ่านของเครื่องนั้น
-  (ปิดสิทธิ์อ่านไฟล์ให้เฉพาะบัญชีที่รัน agent)
+- ไฟล์ `agent.config.json` มี API key และ gateway token หรือรหัสผ่านฐานข้อมูล = ให้ถือเป็นรหัสผ่านของเครื่องนั้น
+  - Windows: `install-service.cmd` ปิดสิทธิ์ให้ อ่านได้เฉพาะ Administrators, SYSTEM และ LocalService
+    จะแก้ไฟล์ต้องเปิด Notepad แบบ Run as administrator **ก่อนติดตั้ง ไฟล์ยังเปิดอ่านได้ตามสิทธิ์ของโฟลเดอร์**
+  - Linux: ตั้งเอง — เจ้าของเป็นบัญชีที่รัน agent และ `chmod 600`
 - agent พิมพ์เฉพาะจำนวนและสถานะ ออก log **ไม่พิมพ์ชื่อผู้ป่วย/CID**
 - ปิดคีย์ได้จากหน้า admin (ยกเลิก `webhook_api_keys` ของโรงพยาบาลนั้น)

@@ -46,7 +46,8 @@ echo [4] ไฟล์ตั้งค่า >> %REPORT%
 if exist agent.config.json (
   echo พบ agent.config.json >> %REPORT%
   powershell -NoProfile -Command ^
-    "$c = Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json;" ^
+    "try { $raw = Get-Content 'agent.config.json' -Raw -Encoding UTF8 -ErrorAction Stop } catch { Write-Output '  เปิดอ่านไม่ได้ — คลิกขวา diagnose.cmd แล้วเลือก Run as administrator'; exit 1 };" ^
+    "$c = $raw | ConvertFrom-Json;" ^
     "Write-Output ('  serverUrl        = ' + $c.serverUrl);" ^
     "Write-Output ('  intervalMinutes = ' + $c.intervalMinutes);" ^
     "Write-Output ('  source           = ' + $(if ($c.source) { $c.source } else { 'gateway' }));" ^

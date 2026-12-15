@@ -17,7 +17,8 @@ if not exist agent.config.json (
 )
 powershell -NoProfile -Command ^
   "$ErrorActionPreference='Stop';" ^
-  "try { $c=Get-Content 'agent.config.json' -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Write-Host ('    FAIL — agent.config.json ไม่ใช่ JSON ที่ถูกต้อง: ' + $_.Exception.Message); exit 1 };" ^
+  "try { $raw=Get-Content 'agent.config.json' -Raw -Encoding UTF8 } catch { Write-Host '    FAIL — เปิดอ่าน agent.config.json ไม่ได้: คลิกขวา check.cmd แล้วเลือก Run as administrator'; exit 1 };" ^
+  "try { $c=$raw | ConvertFrom-Json } catch { Write-Host ('    FAIL — agent.config.json ไม่ใช่ JSON ที่ถูกต้อง: ' + $_.Exception.Message); exit 1 };" ^
   "if (-not $c.serverUrl) { Write-Host '    FAIL — ไม่มี serverUrl ใน agent.config.json'; exit 1 };" ^
   "if (-not $c.apiKey -or $c.apiKey -match 'xxxx') { Write-Host '    FAIL — apiKey ว่างหรือยังเป็นค่าตัวอย่าง'; exit 1 };" ^
   "if ($c.source -eq 'database') { Write-Host ('    OK — serverUrl=' + $c.serverUrl + ' database=' + $c.database.host); exit 0 };" ^

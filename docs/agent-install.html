@@ -111,6 +111,8 @@
   <h2>4. ติดตั้งเป็น service</h2>
   <div class="card">
     <p>คลิกขวา <code>install-service.cmd</code> → Run as administrator จะสั่ง install + start แล้วรอตรวจสถานะ <code>RUNNING</code> ให้</p>
+    <p>ตัวติดตั้งจะปิดสิทธิ์อ่าน <code>agent.config.json</code> เหลือเฉพาะ Administrators, SYSTEM และบัญชีของ service
+      ถ้าจะแก้ไฟล์นี้ภายหลัง ให้เปิด Notepad แบบ Run as administrator แล้ว restart service</p>
     <p>service จะเริ่มอัตโนมัติเมื่อเปิดเครื่อง และ restart เอง 2 ครั้งถ้าตัว agent ล้ม (30 วินาที และ 60 วินาที)
       แล้วหยุดให้ IT ตรวจจาก log</p>
     <pre><code>NN-LRMS-agent-service.exe status
@@ -129,6 +131,7 @@ Get-Content .\logs\NN-LRMS-agent-service.out.log -Tail 50</code></pre>
     <table>
       <tr><th>อาการ</th><th>ทำอะไร</th></tr>
       <tr><td>check.cmd: "ยังไม่มี agent.config.json"</td><td>คัดลอก agent.example.json (หรือ agent.example.database.json) → agent.config.json แล้วกรอก</td></tr>
+      <tr><td>เปิดหรือบันทึก agent.config.json ไม่ได้ (Access denied)</td><td>ไฟล์ถูกปิดสิทธิ์ตอนติดตั้ง → เปิด Notepad แบบ Run as administrator</td></tr>
       <tr><td>check.cmd ข้อ 3 FAIL — "อ่านตาราง ... ไม่ได้"</td><td>บัญชียังไม่มีสิทธิ์อ่านตารางนั้น → เพิ่มสิทธิ์ตามไฟล์ create-user-*.sql</td></tr>
       <tr><td>check.cmd ข้อ 3 FAIL — ต่อฐานข้อมูลไม่ได้</td><td>ทำตามข้อความที่แสดง (host/port, firewall, รหัสผ่าน หรือค่า ssl)</td></tr>
       <tr><td>ฐานข้อมูลทำงานหนักขึ้น</td><td>ดู <code>dbMs</code> และ <code>dbSlowestMs</code> (มิลลิวินาที) ใน log แล้วเพิ่ม <code>intervalMinutes</code> หรือลด <code>maxConnections</code> เป็น 1</td></tr>
