@@ -10,19 +10,29 @@
 // patient polling, which runs in the browser (see the note in
 // src/app/api/startup.ts): this timer only ever touches the assessment forms.
 //
-// Two properties matter here:
+// Four properties matter here:
 //
 //  1. A hospital's failure must never take the others down. One hospital's
 //     tunnel being down is a normal condition, not an outage.
 //  2. A slow pull must never overlap the next tick: the same hospital would
 //     then be pulled twice at once, and the two pulls would race on the same
 //     cursor.
+//  3. A hospital that cannot be reached is asked less and less often. A
+//     workstation that was replaced leaves a dead tunnel behind for weeks;
+//     asking it every five minutes only fills the log.
+//  4. A hospital whose agent reads the HOSxP database itself is left to that
+//     agent: it sends the rows along with its push.
 import type { DatabaseAdapter } from '@/db/adapter';
 import {
   pullMaternityAssessmentsFromHosxp,
   runAssessmentPullExclusively,
+  type AssessmentSyncResult,
 } from './maternity-assessment';
-import { ASSESSMENT_RECONCILE_INTERVAL_MS } from '@/config/maternity-assessments';
+import { getAgentHeartbeat, isAgentHeartbeatFresh } from './agent-heartbeat';
+import {
+  ASSESSMENT_RECONCILE_INTERVAL_MS,
+  MATERNITY_ASSESSMENT_FORMS,
+} from '@/config/maternity-assessments';
 import { logger } from '@/lib/logger';
 
 /**
@@ -57,9 +67,88 @@ function isReconcileDue(hospitalId: string, now: number): boolean {
   return now - last >= ASSESSMENT_RECONCILE_INTERVAL_MS;
 }
 
+/** The longest an unreachable hospital waits for its next try: an hour. */
+const MAX_BACKOFF_TICKS = (60 * 60 * 1000) / ASSESSMENT_SYNC_INTERVAL_MS;
+
+interface Backoff {
+  /** The tunnel that failed — another one deserves a try right away. */
+  tunnelUrl: string;
+  /** Failed pulls in a row. */
+  failures: number;
+  /** Ticks still to sit out. */
+  ticksToSkip: number;
+}
+
+/** The hospitals whose last pull could not reach HOSxP. */
+const backoffs = new Map<string, Backoff>();
+
+/** True when the hospital sits this tick out. */
+function sitsOut({ id, tunnelUrl }: PullableHospital): boolean {
+  const backoff = backoffs.get(id);
+  if (!backoff) return false;
+  if (backoff.tunnelUrl !== tunnelUrl) {
+    backoffs.delete(id);
+    return false;
+  }
+  if (backoff.ticksToSkip === 0) return false;
+  backoff.ticksToSkip -= 1;
+  return true;
+}
+
+/** Wait 1, 2, 4, 8 … ticks after a failed pull, an hour at most. */
+function backOff({ id, tunnelUrl }: PullableHospital): void {
+  const failures = (backoffs.get(id)?.failures ?? 0) + 1;
+  const waitTicks = Math.min(2 ** (failures - 1), MAX_BACKOFF_TICKS);
+  backoffs.set(id, { tunnelUrl, failures, ticksToSkip: waitTicks - 1 });
+  logger.warn('assessment_scheduled_sync_backoff', {
+    hospitalId: id,
+    failures,
+    retryInMinutes: (waitTicks * ASSESSMENT_SYNC_INTERVAL_MS) / 60_000,
+  });
+}
+
+/**
+ * True when the pull got nothing out of HOSxP at all: no session, or every
+ * form failed. A single failing form is that form's problem — the others
+ * must keep their pace.
+ */
+function couldNotReach(result: AssessmentSyncResult): boolean {
+  if (result.error === null || result.purged) return false;
+  return (
+    result.failedForms.length === 0 ||
+    result.failedForms.length === MATERNITY_ASSESSMENT_FORMS.length
+  );
+}
+
+/**
+ * True when the hospital's agent reads the database itself and its last
+ * cycle went through. An agent on the gateway only sends a hint, so its
+ * hospital still needs this timer.
+ */
+async function agentSendsTheRows(hospitalId: string): Promise<boolean> {
+  try {
+    const heartbeat = await getAgentHeartbeat(hospitalId);
+    return (
+      heartbeat?.mode === 'database' && !heartbeat.detail && isAgentHeartbeatFresh(heartbeat)
+    );
+  } catch (error) {
+    // Not knowing must not stop the pull.
+    logger.warn('assessment_agent_heartbeat_read_failed', {
+      hospitalId,
+      error: errorMessage(error),
+    });
+    return false;
+  }
+}
+
 /** The message of a thrown value, for the logs. */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+interface PullableHospital {
+  id: string;
+  tunnelUrl: string;
 }
 
 /**
@@ -70,9 +159,9 @@ function errorMessage(error: unknown): string {
  * is skipped like every other sync path skips it: the hospital must be
  * re-onboarded before its data comes back.
  */
-async function selectPullableHospitals(db: DatabaseAdapter): Promise<string[]> {
-  const rows = await db.query<{ id: string }>(
-    `SELECT h.id
+async function selectPullableHospitals(db: DatabaseAdapter): Promise<PullableHospital[]> {
+  const rows = await db.query<{ id: string; tunnel_url: string }>(
+    `SELECT h.id, c.tunnel_url
        FROM hospitals h
        JOIN hospital_bms_config c ON c.hospital_id = h.id
       WHERE h.is_active = true
@@ -81,7 +170,7 @@ async function selectPullableHospitals(db: DatabaseAdapter): Promise<string[]> {
         AND c.data_purged_at IS NULL
       ORDER BY h.id`,
   );
-  return rows.map((row) => row.id);
+  return rows.map((row) => ({ id: row.id, tunnelUrl: row.tunnel_url }));
 }
 
 /**
@@ -93,7 +182,14 @@ async function selectPullableHospitals(db: DatabaseAdapter): Promise<string[]> {
  * push or a backstop pull that is mid-flight — not only for the scheduler's
  * own previous tick.
  */
-async function pullHospital(db: DatabaseAdapter, hospitalId: string): Promise<void> {
+async function pullHospital(db: DatabaseAdapter, hospital: PullableHospital): Promise<void> {
+  const hospitalId = hospital.id;
+  if (await agentSendsTheRows(hospitalId)) {
+    backoffs.delete(hospitalId);
+    return;
+  }
+  if (sitsOut(hospital)) return;
+
   const reconcile = isReconcileDue(hospitalId, Date.now());
   let result: Awaited<ReturnType<typeof pullMaternityAssessmentsFromHosxp>> | null;
   try {
@@ -105,6 +201,7 @@ async function pullHospital(db: DatabaseAdapter, hospitalId: string): Promise<vo
       hospitalId,
       error: errorMessage(error),
     });
+    backOff(hospital);
     return;
   }
   if (result === null) {
@@ -114,6 +211,8 @@ async function pullHospital(db: DatabaseAdapter, hospitalId: string): Promise<vo
     logger.debug('assessment_scheduled_sync_skipped', { hospitalId });
     return;
   }
+  if (couldNotReach(result)) backOff(hospital);
+  else backoffs.delete(hospitalId);
   if (reconcile && result.reconcileError === null) {
     // The pass ran and did not fail — the next one is an hour away. A pass
     // that failed is NOT marked as done: the next tick tries again.
@@ -131,22 +230,23 @@ async function pullHospital(db: DatabaseAdapter, hospitalId: string): Promise<vo
 }
 
 /**
- * One pass over the hospitals: every pullable hospital is pulled once.
+ * One pass over the hospitals: every pullable hospital is pulled once,
+ * except the ones backing off or served by their own agent.
  *
  * Never throws — a failure is logged and the pass carries on. The hospitals
  * are pulled concurrently so one hospital's slow tunnel does not hold the
  * others back.
  */
 export async function runAssessmentSyncOnce(db: DatabaseAdapter): Promise<void> {
-  let hospitalIds: string[];
+  let hospitals: PullableHospital[];
   try {
-    hospitalIds = await selectPullableHospitals(db);
+    hospitals = await selectPullableHospitals(db);
   } catch (error) {
     logger.error('assessment_scheduled_sync_failed', { error: errorMessage(error) });
     return;
   }
 
-  await Promise.allSettled(hospitalIds.map((hospitalId) => pullHospital(db, hospitalId)));
+  await Promise.allSettled(hospitals.map((hospital) => pullHospital(db, hospital)));
 }
 
 // --- In-process scheduling --------------------------------------------------
